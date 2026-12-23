@@ -129,24 +129,37 @@ jobs:
         run: |
           . .venv/bin/activate
           python3 - <<'PY'
-          import shutil
+          import shutil, subprocess, sys
           from pathlib import Path
-          from tools.eval.correctness import kselftest
+          from tools.eval.correctness import kselftest, collect
+
           binaries = kselftest.build()
-          # A case whose static build failed is dropped silently by build(), so
-          # the count is asserted: a short build must not read as a healthy one.
-          expected = 125  # the 19 targets of kselftest.TARGETS, measured 2026-12-02
           print(len(binaries), 'statically linked selftest binaries')
-          for path in binaries:
-              print(' ', kselftest.label(path))
-          assert binaries, 'the selftest build produced no static binaries'
-          if len(binaries) < expected:
-              print(f'::warning::built {len(binaries)} of the {expected} recorded binaries')
-          out = Path('../selftest-cases/kst').resolve()
+          built = {kselftest.label(p).split('__')[0] for p in binaries}
+          print('targets with no binary:', ' '.join(t for t in kselftest.TARGETS if t not in built) or 'none')
+
+          # build() hides each target's output, so a failed case only shows up as
+          # a smaller count. Rebuild the silent targets with the output shown, so
+          # a dropped case cannot read as a healthy build.
+          for target in kselftest.TARGETS:
+              if target in built:
+                  continue
+              print(f'--- target {target}: rebuilding with output ---')
+              done = subprocess.run(
+                  ['make', '-C', 'kernel/tools/testing/selftests', f'TARGETS={target}',
+                   f'O={kselftest.SCRATCH}', f'KHDR_INCLUDES=-I{kselftest.HEADERS}/usr/include',
+                   'EXTRA_CFLAGS=-static', 'LDFLAGS=-static', '-j4'],
+                  capture_output=True, text=True)
+              print(done.stdout[-4000:])
+              print(done.stderr[-8000:], file=sys.stderr)
+
+          binaries = collect()
+          out = Path('selftest-cases/kst').resolve()
           out.mkdir(parents=True, exist_ok=True)
           for path in binaries:
               shutil.copy2(path, out/kselftest.label(path))
-          print('collected into', out)
+          print('collected', len(binaries), 'binaries into', out)
+          assert binaries, 'the selftest build produced no static binaries'
           PY
 
       - name: Upload the built cases

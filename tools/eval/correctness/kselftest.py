@@ -34,6 +34,17 @@ SCRATCH = Path('/var/tmp/core-kst')
 HEADERS = Path('/var/tmp/core-khdr')
 
 
+def collect():
+    """The statically linked binaries under SCRATCH: what the runner can execute.
+
+    A case whose static link failed is dropped here silently, so callers that
+    report a build must say how many were collected rather than assume success.
+    """
+    return sorted(path for path in SCRATCH.rglob('*') if path.is_file() and path.stat().st_mode & 0o111
+                  and path.suffix not in ('.sh', '.py') and 'kselftest/' in str(path)
+                  and subprocess.run(['file', str(path)], capture_output=True, text=True).stdout.count('statically linked'))
+
+
 def build():
     kernel = ROOT/'kernel'
     subprocess.run(['make', '-s', '-C', str(kernel), 'ARCH=x86', 'O='+str(HEADERS), 'headers_install',
@@ -42,9 +53,7 @@ def build():
         subprocess.run(['make', '-s', '-C', str(kernel/'tools/testing/selftests'), 'TARGETS='+target,
                         'O='+str(SCRATCH), 'KHDR_INCLUDES=-I'+str(HEADERS/'usr/include'),
                         'EXTRA_CFLAGS=-static', 'LDFLAGS=-static', '-j16'], capture_output=True)
-    return sorted(path for path in SCRATCH.rglob('*') if path.is_file() and path.stat().st_mode & 0o111
-                  and path.suffix not in ('.sh', '.py') and 'kselftest/' in str(path)
-                  and subprocess.run(['file', str(path)], capture_output=True, text=True).stdout.count('statically linked'))
+    return collect()
 
 
 def label(path):
