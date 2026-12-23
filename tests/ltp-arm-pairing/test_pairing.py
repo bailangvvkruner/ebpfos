@@ -83,8 +83,11 @@ def run(kind, tmp_path, monkeypatch, outcomes, names=('case_a',), arms='native,a
         (out / arm).mkdir(parents=True, exist_ok=True)
         (out / arm / 'run-output.tar.gz').write_bytes(archive_bytes(results, kind))
 
+    payloads = {}
+
     def fake_guest(work, out_dir, image, files, script, label, **kwargs):
         arm = Path(out_dir).name
+        payloads[arm] = dict(files)
         got = outcomes[arm]
         Path(out_dir).mkdir(parents=True, exist_ok=True)
         if got == 'incomplete':
@@ -115,6 +118,12 @@ def run(kind, tmp_path, monkeypatch, outcomes, names=('case_a',), arms='native,a
     assert set(recorded) <= {'native', 'aot'} and recorded, recorded
     for arm, info in recorded.items():
         assert info['size'] and info['mtime'], (arm, info)
+    # Every LTP case that calls getpwnam()/getgrnam() fails on a guest with no
+    # user database, so the two files the runner builds must reach the guest.
+    if kind == 'ltp':
+        for arm, files in payloads.items():
+            assert 'etc/passwd' in files, (arm, sorted(files))
+            assert 'etc/group' in files, (arm, sorted(files))
     return status, out
 
 
