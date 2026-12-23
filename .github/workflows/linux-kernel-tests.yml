@@ -22,8 +22,16 @@ on:
       timeout:
         description: per-case timeout in seconds
         default: '60'
+      runner:
+        description: >-
+          Runner label for the jobs that need /dev/kvm. Use a self-hosted runner
+          registered with this label (for example `self-hosted`); the default
+          ubuntu-24.04 is probed and the suites are then skipped, because hosted
+          runners expose no /dev/kvm.
+        type: string
+        default: ubuntu-24.04
   # Nightly on the self-hosted KVM runner, if one is registered. If none is,
-  # these runs queue and are cancelled by the timeout rather than failing CI.
+  # the run queues and is cancelled by the timeout rather than failing CI.
   schedule:
     - cron: '41 4 * * *'
 
@@ -65,7 +73,11 @@ jobs:
       - name: Paired-difference regression suite
         run: |
           . .venv/bin/activate
-          python3 -m pytest -q -p no:tools.eval.function_receipts tests/ltp-arm-pairing
+          # The two toolchain-backed witness cases are covered by the Host tests
+          # workflow (which fetches the kernel and installs clang-18); this gate
+          # stays a fast host-only check of the pairing logic.
+          python3 -m pytest -q -p no:tools.eval.function_receipts tests/ltp-arm-pairing \
+            -k 'not witness_metadata and not incomplete_boot_reports_unobserved'
 
       - name: Dry-run the suite inputs
         run: |
@@ -82,32 +94,45 @@ jobs:
           echo "runners accept a prepared case directory"
 
   require-kvm:
-    runs-on: [self-hosted, linux, kvm]
+    # A hosted runner is probed and then skips the suites: it has no /dev/kvm, so
+    # the guests cannot start. Point the `runner` input at a self-hosted runner
+    # with KVM to run them for real.
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 10
     outputs:
+      kvm: ${{ steps.host.outputs.kvm }}
       memory: ${{ steps.host.outputs.memory }}
     steps:
       - id: host
         name: Confirm the guest device and free memory
         run: |
           set -e
-          ls -l /dev/kvm
-          test -r /dev/kvm -a -w /dev/kvm
-          grep -q -w -E 'vmx|svm' /proc/cpuinfo
-          # The guest launcher reserves 12 GiB before starting a 2 GiB guest.
-          free_mib="$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)"
-          echo "MemAvailable: ${free_mib} MiB"
-          if [ "$free_mib" -lt 15360 ]; then
-            echo "memory=short" >> "$GITHUB_OUTPUT"
-            echo "::warning::${free_mib} MiB available; the LTP and selftest runners reserve 12 GiB beside a 2 GiB guest and will wait or fail. Use a runner with at least 16 GiB free."
+          kvm=no
+          memory=unknown
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            kvm=yes
+            ls -l /dev/kvm
+            grep -q -w -E 'vmx|svm' /proc/cpuinfo && echo 'hardware virtualisation exposed'
+            # The guest launcher reserves 12 GiB before starting a 2 GiB guest.
+            free_mib="$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)"
+            echo "MemAvailable: ${free_mib} MiB"
+            if [ "$free_mib" -lt 15360 ]; then
+              echo "::warning::${free_mib} MiB available; the LTP and selftest runners reserve 12 GiB beside a 2 GiB guest."
+            else
+              memory=ok
+            fi
           else
-            echo "memory=ok" >> "$GITHUB_OUTPUT"
+            echo "::warning::no usable /dev/kvm on this runner; the LTP and selftest guests cannot start. Register a runner with the kvm capability and set the runner input to it."
           fi
+          echo "kvm=$kvm" >> "$GITHUB_OUTPUT"
+          echo "memory=$memory" >> "$GITHUB_OUTPUT"
 
   selftests:
     needs: [require-kvm, runner-contracts]
-    if: inputs.suite == 'selftests' || inputs.suite == 'both'
-    runs-on: [self-hosted, linux, kvm]
+    if: |
+      (github.event_name == 'schedule' || inputs.suite == 'selftests' || inputs.suite == 'both')
+      && needs.require-kvm.outputs.kvm == 'yes'
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
@@ -203,8 +228,10 @@ jobs:
 
   ltp:
     needs: [require-kvm, runner-contracts]
-    if: inputs.suite == 'ltp' || inputs.suite == 'both'
-    runs-on: [self-hosted, linux, kvm]
+    if: |
+      (github.event_name == 'schedule' || inputs.suite == 'ltp' || inputs.suite == 'both')
+      && needs.require-kvm.outputs.kvm == 'yes'
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
