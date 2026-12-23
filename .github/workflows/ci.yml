@@ -1,0 +1,219 @@
+name: Build and smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  BUNDLE: ${{ github.workspace }}/.bundle
+
+jobs:
+  # 1. Real compilation: the C++ toolchain (including the patched LLVM BPF
+  #    backend), then smoke tests that consume the compiled artifacts.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Fetch the pinned kernel source
+        run: git submodule update --init --depth 1 kernel
+
+      - name: Install toolchain packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang clang-18 llvm llvm-18 llvm-18-dev llvm-18-tools libclang-18-dev \
+            lld lld-18 cmake ninja-build git patch build-essential \
+            libdw-dev libedit-dev libelf-dev libzstd-dev zlib1g-dev libbpf-dev \
+            pahole xz-utils busybox-static cpio
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+
+      - name: Install the command and test dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -e . -r requirements-test.txt
+          .venv/bin/ebpfos --help
+
+      - name: Compile the shared toolchain
+        run: |
+          .venv/bin/python -m tools toolchain \
+            --target uapi \
+            --target libbpf \
+            --target libbpf-native \
+            --target x86-inat \
+            --target x86-decoder.so \
+            --target libcomponent.so \
+            --target image-link \
+            --target native-version \
+            --target native-functions \
+            --target koperation-ids \
+            --target bpf-codegen \
+            --jobs 4
+
+      - name: Verify the compiled artifacts
+        run: |
+          set -e
+          BIN=.build/toolchain/llvm-bpf/bin
+          ls -l "$BIN"
+          test -x "$BIN/bpf-codegen"
+          test -f .build/toolchain/llvm-bpf/libbpf/libbpf.a
+          test -f .build/toolchain/llvm-bpf/libbpf-native/libbpf.a
+          test -f .build/toolchain/llvm-bpf/bin/libcomponent.so
+          test -x "$BIN/image-link"
+          file "$BIN/bpf-codegen" "$BIN/image-link" "$BIN/libcomponent.so"
+
+      - name: Compile the standalone example components to BPF
+        run: |
+          set -e
+          for source in examples/hello/syscall.c examples/mmap-min-addr/component.c \
+                        examples/pg-wakeup/component.c; do
+            echo "compiling $source"
+            clang-18 -target bpf -O1 -g -c "$source" -o /dev/null
+          done
+
+      - name: Host smoke suite
+        run: |
+          . .venv/bin/activate
+          export EBPFOS_TEST_CLI=ebpfos
+          make -f examples/Makefile -j"$(nproc)" smoke
+          python3 -m pytest -q -p no:tools.eval.function_receipts \
+            runtime/tests/test_cli.py runtime/tests/test_examples.py \
+            tools/aot/test_compile_class.py tests/test_toolchain.py
+
+      - name: Cache the release bundle
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BUNDLE }}
+          key: ebpfos-bundle-v0.1.0
+
+      - name: Fetch the release bundle
+        run: |
+          . .venv/bin/activate
+          ebpfos --bundle "$BUNDLE" fetch
+          ebpfos --bundle "$BUNDLE" list --catalog examples/hello/catalog.json --limit 3
+
+      - name: Build a real component from the bundle toolchain
+        run: |
+          . .venv/bin/activate
+          work="$(mktemp -d)"
+          cd examples/hello
+          ebpfos --bundle "$BUNDLE" component build syscall.c:__x64_sys_getpgid \
+            --catalog catalog.json --out "$work/syscall.component"
+          ls -l "$work/syscall.component"
+          test -f "$work/syscall.component/version.o"
+          python3 - "$work/syscall.component/version.o" <<'PY'
+          import sys
+          from elftools.elf.elffile import ELFFile
+          with open(sys.argv[1], 'rb') as stream:
+              elf = ELFFile(stream)
+              print('component object:', elf['e_machine'], 'sections:', elf.num_sections())
+              assert elf['e_machine'] == 'EM_BPF', elf['e_machine']
+          PY
+
+  # 2. The Linux flow: boot the compiled kernel image in a real KVM guest and
+  #    check that a kernel function is replaced for one cgroup, then rolled back.
+  kvm-gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      available: ${{ steps.check.outputs.available }}
+    steps:
+      - id: check
+        run: |
+          if [ -c /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "KVM is available on this runner"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::/dev/kvm is missing on GitHub-hosted runners, so the guest smoke test is skipped. Run .github/workflows/linux-kernel-tests.yml on a self-hosted KVM runner for the kernel flow."
+          fi
+
+  kernel-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    needs: [build, kvm-gate]
+    if: needs.kvm-gate.outputs.available == 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install guest packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 qemu-system-x86 qemu-utils cpio busybox-static \
+            python3 python3-venv python3-pip
+          sudo chmod 666 /dev/kvm
+
+      - name: Install the command
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -e .
+          .venv/bin/ebpfos --help
+
+      - name: Cache the release bundle
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BUNDLE }}
+          key: ebpfos-bundle-v0.1.0
+
+      - name: Fetch the release bundle
+        run: |
+          . .venv/bin/activate
+          ebpfos --bundle "$BUNDLE" fetch
+          ebpfos --bundle "$BUNDLE" list --catalog examples/hello/catalog.json --limit 3
+
+      - name: Build the hello component
+        run: |
+          . .venv/bin/activate
+          cd examples/hello
+          rm -rf syscall.component
+          ebpfos --bundle "$BUNDLE" component build \
+            syscall.c:__x64_sys_getpgid --catalog catalog.json --out syscall.component
+
+      - name: Boot the AOT kernel and publish/roll back for one cgroup
+        run: |
+          . .venv/bin/activate
+          cd examples/hello
+          OUT="$(mktemp -d)"
+          ebpfos --bundle "$BUNDLE" vm --image aot \
+            --out "$OUT" --idle-timeout 300 --command 'python3 run.py'
+          gzip -dc "$OUT/vm/scopes.json.gz" | tee "$GITHUB_WORKSPACE/scopes.json"
+          python3 - "$GITHUB_WORKSPACE/scopes.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          rows = data['observations']
+          phases = [row['phase'] for row in rows]
+          inside = [row['inside'] for row in rows]
+          outside = [row['outside'] for row in rows]
+          print('phases:', phases)
+          print('inside:', inside)
+          print('outside:', outside)
+          assert phases == ['original', 'published', 'rollback'], phases
+          assert inside[1] == 63001, inside
+          assert inside[0] == inside[2], inside
+          assert len(set(outside)) == 1, outside
+          print('publication changed only the selected cgroup and rollback restored it')
+          PY
+
+      - name: Upload guest evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-smoke-evidence
+          path: |
+            scopes.json
+            examples/hello/scopes.json
+          if-no-files-found: warn
