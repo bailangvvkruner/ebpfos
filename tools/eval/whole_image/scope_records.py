@@ -1,0 +1,84 @@
+"""Read compiler scope metadata without assigning admission or final tiers."""
+import argparse
+from collections import Counter
+import gzip
+import json
+from pathlib import Path
+import subprocess
+
+from tiers import tier
+from tools.common import write_csv as write
+from tools.common import write_packed
+from tools.common import json_lines
+
+
+def packed(path, value):
+    write_packed(path, value, parents=False)
+
+
+def table(path, records):
+    write(path, records)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ['tool', 'source', 'frozen', 'raw', 'work', 'out']:
+        parser.add_argument('--'+name, type=Path, required=True)
+    parser.add_argument('--units', action='append', required=True, metavar='LABEL=DIRECTORY')
+    args = parser.parse_args()
+    for folder in [args.raw, args.work, args.out]:
+        folder.mkdir(parents=True, exist_ok=True)
+    inventory = {int(row['id']): row['function'] for row in
+                 json_lines(args.source/'compilation-only.jsonl.gz') if row}
+    with gzip.open(args.source/'source-names.gz', 'rt') as stream:
+        originals = {line.split('\t', 1)[0] for line in stream if '\t' in line}
+    frozen = json.loads(gzip.decompress(args.frozen.read_bytes()))
+    summaries = []; frozen_rows = []; inputs = []; labels = set()
+    for specification in args.units:
+        label,directory=specification.split('=',1)
+        requested=label;serial=1
+        while label in labels:
+            label=requested+'-'+str(serial);serial+=1
+        labels.add(label)
+        paths = sorted(Path(directory).resolve().glob('*.bc.gz'), key=lambda p: int(p.name.split('.')[0]))
+        selected = {int(p.name.split('.')[0]): p for p in paths}
+        manifest = args.work/(label+'.tsv')
+        manifest.write_text(''.join(f'{i}\t{inventory[i]}\t{p}\n' for i, p in selected.items()))
+        command = [str(args.tool.resolve()), '--records', str(manifest.resolve())]
+        result = subprocess.run(command, capture_output=True)
+        (args.raw/(label+'.jsonl.gz')).write_bytes(gzip.compress(result.stdout, mtime=0))
+        (args.raw/(label+'.stderr.gz')).write_bytes(gzip.compress(result.stderr, mtime=0))
+        packed(args.raw/(label+'-command.json.gz'), dict(argv=command, returncode=result.returncode))
+        result.check_returncode()
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        records = [dict(id=int(r['id']), function=r['function'],
+            unit_kind='original' if r['function'] in originals else 'helper',
+            scope_record_status=r['scope_record_status'], recorded_options=tier(r),
+            final_tier_recorded=False, admission_measured=False, binding_measured=False) for r in rows]
+        for offset in range(0, len(records), 4000):
+            table(args.out/(label+f'-functions-{offset//4000:02d}.csv'), records[offset:offset+4000])
+        for (kind, status, options), count in sorted(Counter(
+                (r['unit_kind'], r['scope_record_status'], r['recorded_options']) for r in records).items()):
+            summaries.append(dict(label=label, unit_kind=kind, scope_record_status=status,
+                recorded_options=options, functions=count, input_bytes_unchanged=None,
+                final_tier_recorded=False, admission_measured=False, binding_measured=False))
+        by_name = {r['function']: r for r in records}
+        for cohort, names in frozen.items():
+            subset = [by_name[n] for n in names if n in by_name]
+            frozen_rows.append(dict(label=label, cohort=cohort, names=len(names),
+                read_units=len(subset), no_saved_unit=len(names)-len(subset),
+                metadata_records=sum(r['scope_record_status']=='recorded' for r in subset),
+                absent_records=sum(r['scope_record_status']=='absent' for r in subset),
+                invalid_records=sum(r['scope_record_status']=='invalid' for r in subset),
+                input_bytes_unchanged=None, final_tier_recorded=False,
+                admission_measured=False, binding_measured=False))
+        inputs.extend(dict(label=label, id=i, function=inventory[i], path=str(p))
+                      for i, p in selected.items())
+        print(json.dumps(dict(label=label, units=len(rows), input_bytes_unchanged=None)), flush=True)
+    table(args.out/'results.csv', summaries); table(args.out/'frozen.csv', frozen_rows)
+    packed(args.raw/'inputs.json.gz', inputs)
+    config = dict(source=str(args.source), frozen=str(args.frozen), units=args.units,
+        tool=str(args.tool),
+        raw=str(args.raw), input_units=len(inputs), kernel_body_compilations=0, KVM_runs=0,
+        whole_image_gain_measured=False, final_tiers_recorded=False)
+    (args.out/'config.json').write_text(json.dumps(config, indent=2)+'\n')

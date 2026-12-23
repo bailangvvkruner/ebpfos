@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Compile resident native versions from source IR, sharing the original data
+// and calling unchanged kernel symbols. No runtime generator or code cache.
+#include "native_entry_convention.h"
+#include "llvm/Transforms/Utils/ModuleUtils.h"
+#include "native_link_resolution.h"
+#include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/IRReader/IRReader.h"
+#include "llvm/IR/Verifier.h"
+#include "llvm/IR/DebugInfoMetadata.h"
+#include "llvm/Support/SourceMgr.h"
+#include "llvm/Support/JSON.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Transforms/Utils/Cloning.h"
+#include <fstream>
+#include <set>
+using namespace llvm;
+int main(int argc,char **argv) {
+ if(argc==6&&StringRef(argv[1])=="--check-resolution") {
+  LLVMContext context;SMDiagnostic diagnostic;
+  auto module=parseIRFile(argv[2],diagnostic,context);
+  if(!module){diagnostic.print(argv[0],errs());return 1;}
+  ebpfos::native_set::NativeLinkResolution resolution;
+  if(!resolution.load(argv[4],argv[2]))return 2;
+  std::ifstream manifest(argv[3]);std::string source,first,second;json::Array rows;bool valid=true;
+  while(manifest>>source>>first>>second) {
+   auto *function=module->getFunction(source);if(!function)return 2;
+   if(!function->isWeakForLinker())continue;
+   bool selected=resolution.prevailing(source)&&resolution.selectedDefinition(first)&&resolution.selectedDefinition(second);
+   rows.push_back(json::Object{{"function",source},{"prevailing",selected}});valid&=selected;
+  }
+  if(!manifest.eof())return 2;
+  std::error_code error;raw_fd_ostream report(argv[5],error);if(error)return 1;
+  report<<formatv("{0:2}\n",json::Value(json::Object{{"input",resolution.input},
+    {"valid",valid},{"functions",std::move(rows)}}));
+  return valid?0:1;
+ }
+ if(argc==6&&StringRef(argv[1])=="--callable-roots") {
+  LLVMContext context;SMDiagnostic diagnostic;
+  auto module=parseIRFile(argv[2],diagnostic,context);
+  if(!module){diagnostic.print(argv[0],errs());return 1;}
+  std::set<std::string> closed;
+  for(auto &function:*module)for(auto &block:function)for(auto &instruction:block)
+   if(auto *call=dyn_cast<CallBase>(&instruction))if(auto *target=call->getCalledFunction())
+    if(target->hasFnAttribute("dontcall-error"))closed.insert(function.getName().str());
+  std::ifstream roots(argv[3]);std::ofstream supported(argv[4]);json::Array rows;std::string name;
+  if(!roots||!supported)return 2;
+  while(roots>>name) {
+   bool eligible=!closed.count(name);
+   rows.push_back(json::Object{{"function",name},{"status",eligible?"candidate":"source_requires_closed_call_invariants"}});
+   if(eligible)supported<<name<<'\n';
+  }
+  std::error_code error;raw_fd_ostream report(argv[5],error);if(error)return 1;
+  report<<formatv("{0:2}\n",json::Value(json::Object{{"functions",std::move(rows)},
+   {"scope","source call-invariant diagnostic; no assertion is removed or bypassed"}}));
+  return roots.eof()?0:2;
+ }
+ bool resolveWeak=argc==8&&StringRef(argv[6])=="--resolution";
+ if(argc!=6&&!resolveWeak){errs()<<"native-image-versions INPUT_IR ROOTS OUTPUT_IR MANIFEST REPORT [--resolution LLD_RESOLUTIONS]\n";return 2;}
+ LLVMContext context;SMDiagnostic diagnostic;
+ auto module=parseIRFile(argv[1],diagnostic,context);
+ if(!module){diagnostic.print(argv[0],errs());return 1;}
+ ebpfos::native_set::NativeLinkResolution resolution;
+ if(resolveWeak&&!resolution.load(argv[7],argv[1])){errs()<<"source link resolution is absent or ambiguous\n";return 2;}
+ std::ifstream roots(argv[2]);std::ofstream manifest(argv[4]);
+ if(!roots||!manifest)return 2;
+ std::set<std::string> names;std::string name;json::Array rows;
+ SmallVector<GlobalValue *,64> retained;unsigned count=0;
+ while(roots>>name) {
+
+  auto *function=module->getFunction(name);
+  json::Object row{{"function",name}};std::string reason;
+  if(!function||function->isDeclaration())reason="source_definition_absent";
+  if(!reason.empty()){row["status"]=reason;rows.push_back(std::move(row));continue;}
+  std::string targets[2];
+  for(unsigned generation=0;generation<2;++generation) {
+   auto target="__ebpfos_native_version"+std::to_string(generation+1)+"_"+std::to_string(count);
+
+   ValueToValueMapTy values;
+   // CloneFunction keeps references to the original globals and kernel
+   // entries, including recursive calls. Only this function body is copied.
+   auto *version=CloneFunction(function,values);
+   version->setName(target);version->setLinkage(GlobalValue::ExternalLinkage);
+   // Versions are named native program bodies. Linux's hidden source
+   // visibility would make the final ELF symbol local.
+   version->setVisibility(GlobalValue::DefaultVisibility);
+   version->setDSOLocal(true);
+   if(auto *scope=version->getSubprogram()) {
+    scope->replaceOperandWith(2,MDString::get(context,target));
+    scope->replaceLinkageName(MDString::get(context,target));
+   }
+   retained.push_back(version);targets[generation]=target;
+  }
+  manifest<<name<<'\t'<<targets[0]<<'\t'<<targets[1]<<'\n';
+  row["status"]="compiled_ir";row["first"]=targets[0];row["second"]=targets[1];
+  rows.push_back(std::move(row));++count;
+ }
+ if(!roots.eof()||!count)return 2;
+ // Retain the ordinary source ABIs through native LTO. The stock native
+ // compiler, linker and BTF producer still compile and type every version.
+ appendToCompilerUsed(*module,retained);
+ 
+ std::error_code error;raw_fd_ostream output(argv[3],error);if(error)return 1;
+ WriteBitcodeToFile(*module,output);output.close();
+ raw_fd_ostream report(argv[5],error);if(error)return 1;
+ report<<formatv("{0:2}\n",json::Value(json::Object{{"selected",names.size()},
+  {"versioned",count},{"generations",2},{"functions",std::move(rows)},
+  {"scope","same-source native versions; shared original storage; no verification claim"}}));
+ return 0;
+}

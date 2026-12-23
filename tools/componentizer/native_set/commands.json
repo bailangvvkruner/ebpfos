@@ -1,0 +1,11 @@
+{
+  "build-native-contexts": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-native-contexts.sh"
+  },
+  "relink-registered-image": {
+    "kind": "python",
+    "source": "relink_registered_image.py"
+  }
+}

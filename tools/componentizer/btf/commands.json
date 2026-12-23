@@ -1,0 +1,7 @@
+{
+  "build-btf-types": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-btf-types.sh"
+  }
+}

@@ -1,0 +1,197 @@
+--- a/llvm/lib/Target/BPF/BPFCallingConv.td
++++ b/llvm/lib/Target/BPF/BPFCallingConv.td
+@@ -12,5 +12,5 @@
+
+ // BPF 64-bit C return-value convention.
+-def RetCC_BPF64 : CallingConv<[CCIfType<[i64], CCAssignToReg<[R0]>>]>;
++def RetCC_BPF64 : CallingConv<[CCIfType<[i64], CCAssignToReg<[R0, R3]>>]>;
+
+ // BPF 64-bit C Calling convention.
+@@ -20,5 +20,5 @@
+
+   // All arguments get passed in integer registers if there is space.
+-  CCIfType<[i64], CCAssignToReg<[ R1, R2, R3, R4, R5 ]>>,
++  CCIfType<[i64], CCAssignToReg<[ R1, R2, R3, R4, R5, R12 ]>>,
+
+   // Could be assigned to the stack in 8-byte aligned units, but unsupported
+@@ -28,6 +28,6 @@
+ // Return-value convention when -mattr=+alu32 enabled
+ def RetCC_BPF32 : CallingConv<[
+-  CCIfType<[i32], CCAssignToRegWithShadow<[W0], [R0]>>,
+-  CCIfType<[i64], CCAssignToRegWithShadow<[R0], [W0]>>
++  CCIfType<[i32], CCAssignToRegWithShadow<[W0, W3], [R0, R3]>>,
++  CCIfType<[i64], CCAssignToRegWithShadow<[R0, R3], [W0, W3]>>
+ ]>;
+
+@@ -35,10 +35,10 @@
+ def CC_BPF32 : CallingConv<[
+   // Promote i8/i16/i32 args to i64
+-  CCIfType<[i32], CCAssignToRegWithShadow<[W1, W2, W3, W4, W5],
+-                                          [R1, R2, R3, R4, R5]>>,
++  CCIfType<[i32], CCAssignToRegWithShadow<[W1, W2, W3, W4, W5, W12],
++                                          [R1, R2, R3, R4, R5, R12]>>,
+
+   // All arguments get passed in integer registers if there is space.
+-  CCIfType<[i64], CCAssignToRegWithShadow<[R1, R2, R3, R4, R5],
+-                                          [W1, W2, W3, W4, W5]>>,
++  CCIfType<[i64], CCAssignToRegWithShadow<[R1, R2, R3, R4, R5, R12],
++                                          [W1, W2, W3, W4, W5, W12]>>,
+
+   // Could be assigned to the stack in 8-byte aligned units, but unsupported
+--- a/llvm/lib/Target/BPF/BPFISelLowering.cpp
++++ b/llvm/lib/Target/BPF/BPFISelLowering.cpp
+@@ -400,5 +400,5 @@
+ }
+
+-const size_t BPFTargetLowering::MaxArgs = 5;
++const size_t BPFTargetLowering::MaxArgs = 6;
+
+ SDValue BPFTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
+@@ -546,5 +546,5 @@
+   CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
+
+-  if (MF.getFunction().getReturnType()->isAggregateType()) {
++  if (Outs.size() > 2) {
+     fail(DL, DAG, "aggregate returns are not supported");
+     return DAG.getNode(Opc, DL, MVT::Other, Chain);
+@@ -590,5 +590,5 @@
+   CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
+
+-  if (Ins.size() > 1) {
++  if (Ins.size() > 2) {
+     fail(DL, DAG, "only small returns supported");
+     for (auto &In : Ins)
+--- a/llvm/lib/Target/BPF/BPFRegisterInfo.cpp
++++ b/llvm/lib/Target/BPF/BPFRegisterInfo.cpp
+@@ -45,4 +45,7 @@
+   markSuperRegs(Reserved, BPF::W10); // [W|R]10 is read only frame pointer
+   markSuperRegs(Reserved, BPF::W11); // [W|R]11 is pseudo stack pointer
++  if (!MF.getFunction().getSubprogram() ||
++      !MF.getFunction().getMetadata("ebpfos.source.value-abi"))
++    markSuperRegs(Reserved, BPF::W12); // Ordinary BPF keeps its register set.
+   return Reserved;
+ }
+--- a/llvm/lib/Target/BPF/BPFRegisterInfo.td
++++ b/llvm/lib/Target/BPF/BPFRegisterInfo.td
+@@ -29,5 +29,5 @@
+ }
+
+-foreach I = 0-11 in {
++foreach I = 0-12 in {
+   // 32-bit Integer (alias to low part of 64-bit register).
+   def W#I  : Wi<I,  "w"#I>,  DwarfRegNum<[I]>;
+@@ -40,4 +40,5 @@
+   (sequence "W%u", 1, 9),
+   W0, // Return value
++  W12, // Native sixth argument
+   W11, // Stack Ptr
+   W10  // Frame Ptr
+@@ -47,4 +48,5 @@
+   (sequence "R%u", 1, 9),
+   R0, // Return value
++  R12, // Native sixth argument
+   R11, // Stack Ptr
+   R10  // Frame Ptr
+--- a/llvm/lib/Target/BPF/MCTargetDesc/BPFMCTargetDesc.h
++++ b/llvm/lib/Target/BPF/MCTargetDesc/BPFMCTargetDesc.h
+@@ -14,5 +14,4 @@
+ #define LLVM_LIB_TARGET_BPF_MCTARGETDESC_BPFMCTARGETDESC_H
+
+-#include "llvm/Config/config.h"
+ #include "llvm/MC/MCContext.h"
+ #include "llvm/Support/DataTypes.h"
+diff --git a/llvm/lib/Target/BPF/BPFISelLowering.cpp b/llvm/lib/Target/BPF/BPFISelLowering.cpp
+--- a/llvm/lib/Target/BPF/BPFISelLowering.cpp
++++ b/llvm/lib/Target/BPF/BPFISelLowering.cpp
+@@ -491,7 +491,8 @@
+   // If the callee is a GlobalAddress node (quite common, every direct call is)
+   // turn it into a TargetGlobalAddress node so that legalize doesn't hack it.
+   // Likewise ExternalSymbol -> TargetExternalSymbol.
+-  if (GlobalAddressSDNode *G = dyn_cast<GlobalAddressSDNode>(Callee)) {
++  if (GlobalAddressSDNode *G = dyn_cast<GlobalAddressSDNode>(Callee);
++      G && G->getGlobal()->getValueType()->isFunctionTy() && !G->getOffset()) {
+     Callee = DAG.getTargetGlobalAddress(G->getGlobal(), CLI.DL, PtrVT,
+                                         G->getOffset(), 0);
+   } else if (ExternalSymbolSDNode *E = dyn_cast<ExternalSymbolSDNode>(Callee)) {
+
+--- a/llvm/lib/Target/BPF/BPFRegisterInfo.h
++++ b/llvm/lib/Target/BPF/BPFRegisterInfo.h
+@@ -29,3 +29,9 @@
+   BitVector getReservedRegs(const MachineFunction &MF) const override;
+ 
++  bool getRegAllocationHints(Register VirtReg, ArrayRef<MCPhysReg> Order,
++                             SmallVectorImpl<MCPhysReg> &Hints,
++                             const MachineFunction &MF,
++                             const VirtRegMap *VRM = nullptr,
++                             const LiveRegMatrix *Matrix = nullptr) const override;
++
+   bool eliminateFrameIndex(MachineBasicBlock::iterator MI, int SPAdj,
+--- a/llvm/lib/Target/BPF/BPFRegisterInfo.cpp
++++ b/llvm/lib/Target/BPF/BPFRegisterInfo.cpp
+@@ -12,3 +12,5 @@
+ 
+ #include "BPFRegisterInfo.h"
++#include "BPFInstrInfo.h"
++#include "llvm/CodeGen/VirtRegMap.h"
+ #include "BPF.h"
+@@ -51,3 +53,60 @@
+ }
+ 
++static cl::opt<bool> BPFSymbolicLoadHints(
++    "bpf-symbolic-load-hints", cl::Hidden, cl::init(true),
++    cl::desc("Prefer one register for a symbolic address and load"));
++static cl::opt<bool> BPFSymbolicLoadSingleUse(
++    "bpf-symbolic-load-single-use", cl::Hidden, cl::init(true),
++    cl::desc("Limit symbolic-load hints to single-use addresses"));
++
++bool BPFRegisterInfo::getRegAllocationHints(
++    Register VirtReg, ArrayRef<MCPhysReg> Order,
++    SmallVectorImpl<MCPhysReg> &Hints, const MachineFunction &MF,
++    const VirtRegMap *VRM, const LiveRegMatrix *Matrix) const {
++  bool Hard = TargetRegisterInfo::getRegAllocationHints(
++      VirtReg, Order, Hints, MF, VRM, Matrix);
++  if (!BPFSymbolicLoadHints || !VRM)
++    return Hard;
++  const auto &MRI = MF.getRegInfo();
++  auto ordinaryLoad = [](const MachineInstr &MI) {
++    return MI.mayLoad() && !MI.mayStore() && !MI.hasUnmodeledSideEffects() &&
++           MI.getNumExplicitOperands() == 3 && MI.getOperand(0).isReg() &&
++           MI.getOperand(1).isReg() && MI.getOperand(2).isImm();
++  };
++  auto symbolicAddress = [&](Register Reg) {
++    if (!Reg.isVirtual() || (BPFSymbolicLoadSingleUse && !MRI.hasOneNonDBGUse(Reg)))
++      return false;
++    const auto *Def = MRI.getUniqueVRegDef(Reg);
++    return Def && Def->getOpcode() == BPF::LD_imm64 &&
++           Def->getOperand(1).isGlobal();
++  };
++  const auto *Def = MRI.getUniqueVRegDef(VirtReg);
++  SmallVector<Register, 4> Peers;
++  if (symbolicAddress(VirtReg)) {
++    for (const auto &Use : MRI.use_nodbg_instructions(VirtReg))
++      if (ordinaryLoad(Use) && Use.getOperand(1).getReg() == VirtReg)
++        Peers.push_back(Use.getOperand(0).getReg());
++  } else if (Def && ordinaryLoad(*Def) &&
++             symbolicAddress(Def->getOperand(1).getReg())) {
++    Peers.push_back(Def->getOperand(1).getReg());
++  }
++  if (Peers.empty()) return Hard;
++  // Hints change preference only. Greedy allocation retains its ordinary
++  // interference, register-class and reservation decisions, including aliases.
++  auto Reserved = getReservedRegs(MF);
++  unsigned Position = 0;
++  for (auto Peer : Peers) {
++    if (!Peer.isVirtual()) continue;
++    auto Physical = VRM->getPhys(Peer);
++    if (!Physical) continue;
++    for (auto Candidate : Order)
++      if (!Reserved.test(Candidate) && regsOverlap(Candidate, Physical)) {
++        if (!llvm::is_contained(Hints, Candidate))
++          Hints.insert(Hints.begin() + Position++, Candidate);
++        break;
++      }
++  }
++  return Hard;
++}
++
+ static void WarnSize(int Offset, MachineFunction &MF, DebugLoc& DL)

@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Emit standard field CO-RE relocations for static scalar record users.
+#include "field_records.h"
+#include "object_roots.h"
+#include "llvm/Bitcode/BitcodeWriter.h"
+#include "llvm/IR/Verifier.h"
+#include "llvm/IRReader/IRReader.h"
+#include "llvm/Support/JSON.h"
+#include "llvm/Support/SourceMgr.h"
+#include "llvm/Support/Alignment.h"
+#include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/TargetSelect.h"
+#include "llvm/Target/TargetMachine.h"
+#include "llvm/TargetParser/Triple.h"
+#include "llvm/Passes/PassBuilder.h"
+namespace {
+unsigned sourceIndex(Record &record,const std::string &name) {
+ auto *type=cast<DICompositeType>(plain(record.debug->getVariable()->getType()));
+ unsigned index=0;
+ for(auto *node:type->getElements())if(auto *field=dyn_cast<DIDerivedType>(node)) {
+  if(field->getTag()!=dwarf::DW_TAG_member)continue;
+  if(layout_metadata::memberName(field)==name)return index;
+  ++index;
+ }
+ throw std::runtime_error("field has no source member index");
+}
+struct Relocation {Record before,after;std::vector<Access> memory;FieldCalls originalCalls;};
+}
+int main(int argc,char **argv) {
+ if(argc!=5){errs()<<"core-fields ORIGINAL_SOURCE.bc NEW_SOURCE.bc OUTPUT.bc REPORT.json\n";return 2;}
+ try {
+  LLVMContext context;SMDiagnostic diagnostic;
+  auto before=parseIRFile(argv[1],diagnostic,context),after=parseIRFile(argv[2],diagnostic,context);
+  if(!before||!after){diagnostic.print(argv[0],errs());return 2;}
+  auto &layout=after->getDataLayout();std::vector<Relocation> plans;
+  for(auto &global:after->globals()) {
+   auto *original=before->getGlobalVariable(global.getName(),true);
+   if(!original||!isa<StructType>(global.getValueType())||!isa<StructType>(original->getValueType()))continue;
+   auto oldNames=names(*original),newNames=names(global);
+   if(oldNames.empty()||oldNames!=newNames||offsets(*original)==offsets(global))continue;
+   auto old=record(*original,before->getDataLayout()),next=record(global,layout);
+   auto *oldType=cast<DICompositeType>(plain(old.debug->getVariable()->getType()));
+   auto *newType=cast<DICompositeType>(plain(next.debug->getVariable()->getType()));
+   bool moved=false;
+   for(auto &[name,field]:old.fields) {
+    auto &other=next.fields.at(name);
+    if(!sameFieldType(field,other))
+     throw std::runtime_error("changed field representation requires migration");
+    moved|=field.offset!=other.offset;
+   }
+   if(!moved)continue;
+   auto calls=fieldCalls(next.global,newType,*before),previous=fieldCalls(old.global,oldType,*after);
+   auto memory=accesses(next.global,next.fields,layout,&calls.calls);
+   plans.push_back({std::move(old),std::move(next),std::move(memory),std::move(previous)});
+  }
+  json::Array rewritten;
+  auto ownerViews=relocateOwnerFields(*before,*after,rewritten);
+  relocatePointerFields(*before,*after,rewritten,&ownerViews);
+  for(auto &plan:plans) {
+   auto *source=plan.after.global;auto object=source->getName().str();
+   auto *native=new GlobalVariable(*after,plan.before.global->getValueType(),plan.before.global->isConstant(),
+    GlobalValue::ExternalLinkage,nullptr,object+".native",nullptr,
+    plan.before.global->getThreadLocalMode(),plan.before.global->getAddressSpace());
+   native->setDSOLocal(false);native->setAlignment(plan.before.global->getAlign());
+   nativeStorageBinding(*native,*plan.before.global);
+   native->addDebugInfo(plan.before.debug);unit(*after,plan.before.debug);
+   auto *description=cast<DICompositeType>(plain(plan.after.debug->getVariable()->getType()));
+   ownerViews.oldStates.insert(cast<DICompositeType>(plain(plan.before.debug->getVariable()->getType())));
+   ownerViews.newStates.insert(description);
+   ownerViews.shapes.insert(cast<StructType>(source->getValueType()));
+   for(auto access:plan.memory) {
+    IRBuilder<> builder(access.insertion());
+    auto *pointer=relocatedFieldPointer(builder,*after,source->getValueType(),native,*access.field,
+      plan.before.fields.at(access.field->name),sourceIndex(plan.after,access.field->name),description);
+    pointer=fieldSlicePointer(builder,pointer,access);
+    Align available=fieldSliceAlignment(commonAlignment(plan.before.global->getAlign().valueOrOne(),plan.before.fields.at(access.field->name).offset),access);
+    bool address=rebaseFieldAddress(access,pointer,available);
+    if(!address) {
+    if(auto *load=dyn_cast<LoadInst>(access.instruction))load->setOperand(0,pointer);
+    else if(auto *store=dyn_cast<StoreInst>(access.instruction))store->setOperand(1,pointer);
+    else access.instruction->setOperand(0,pointer);
+    if(auto *load=dyn_cast<LoadInst>(access.instruction)) {
+     load->setAlignment(std::min(load->getAlign(),available));
+    } else if(auto *store=dyn_cast<StoreInst>(access.instruction)) {
+     store->setAlignment(std::min(store->getAlign(),available));
+    } else if(auto *atomic=dyn_cast<AtomicRMWInst>(access.instruction)) {
+     atomic->setAlignment(std::min(atomic->getAlign(),available));
+    } else if(auto *atomic=dyn_cast<AtomicCmpXchgInst>(access.instruction)) {
+     atomic->setAlignment(std::min(atomic->getAlign(),available));
+    }
+    clearFieldAliases(*access.instruction);
+    }
+    rewritten.push_back(json::Object{{"object",object},{"type",description->getName()},{"field",access.field->name},
+     {"source_offset",int64_t(access.field->offset+access.within)},{"native_offset",int64_t(plan.before.fields.at(access.field->name).offset+access.within)}});
+   }
+   originalWrites(plan.before,before->getDataLayout(),native,*after,
+    &plan.originalCalls.calls,&plan.originalCalls.arguments);
+   source->replaceAllUsesWith(native);source->eraseFromParent();native->setName(object);
+  }
+  
+  // Native fields already use the live offsets. BPF preserve-access intrinsics
+  // need the normal pipeline, including those present in the original input.
+  lowerFieldRelocations(*after);
+  
+  std::error_code error;raw_fd_ostream output(argv[3],error);if(error)return 2;WriteBitcodeToFile(*after,output);output.close();
+  raw_fd_ostream report(argv[4],error);if(error)return 2;
+  report<<json::Value(json::Object{{"relocations",std::move(rewritten)},
+   {"mode",Triple(after->getTargetTriple()).isBPF()?"bpf-core":"native-layout"},
+   {"scope","scalar accesses and retained pointer loads of static records, record arguments and source-discovered opaque owner slots; BPF uses standard libbpf CO-RE, Native uses live field offsets; only discovered roots are relocated; independent source allocations retain their representation; no complete source or lifetime proof; no side storage or epoch"}})<<'\n';
+ }catch(const std::runtime_error &error){
+  errs()<<error.what()<<'\n';std::error_code io;raw_fd_ostream report(argv[4],io);
+  if(io)return 2;
+  report<<json::Value(json::Object{{"status","unsupported"},{"reason",error.what()}})<<'\n';return 1;
+ }catch(const std::exception &error){errs()<<error.what()<<'\n';return 2;}
+ return 0;
+}

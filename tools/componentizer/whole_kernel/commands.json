@@ -1,0 +1,41 @@
+{
+  "build-native-linkage": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-native-linkage.sh"
+  },
+  "build-native-targets": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-native-targets.sh"
+  },
+  "build-source-image": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-source-image.sh"
+  },
+  "build-trusted-component": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-trusted-component.sh"
+  },
+  "build": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build.sh"
+  },
+  "split": {
+    "kind": "binary",
+    "source": "split"
+  },
+  "build-native-backend": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-native-backend.sh"
+  },
+  "compile-source": {
+    "kind": "python",
+    "source": "compile_source.py",
+    "help": "Compile every configured source definition through the shared compiler stages"
+  }
+}

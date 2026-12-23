@@ -1,0 +1,92 @@
+"""Retain actual typed inputs for regressions before generated-unit retirement."""
+import csv
+import gzip
+import json
+from pathlib import Path
+from zipfile import ZIP_STORED, ZipFile
+from tools.common import json_lines, write_packed, write_csv_stream, read_packed_json
+
+
+def capture(raw, previous, rows, prior_roots, regressed=()):
+    raw, previous = Path(raw), Path(previous)
+    current = {r['function']: r for r in rows}
+    prior = {r['function']: r for r in prior_roots}
+    lost = {n for n, r in prior.items() if r['admitted'] and not current[n]['admitted']}
+    selected = sorted(lost | set(regressed))
+    prior_archive = previous/'admitted-sources.zip'
+    previous_sources = {}
+    if prior_archive.is_file():
+        with ZipFile(prior_archive) as archive:
+            previous_sources = {r['function']: r for r in json.loads(archive.read('manifest.json'))}
+    target = raw/'regression-typed-inputs.zip'
+    saved = ZipFile(target) if target.is_file() else None
+    old = {r['function']: r for r in json.loads(saved.read('manifest.json'))} if saved else {}
+    temporary = target.with_suffix('.tmp')
+    records = []
+    try:
+        with ZipFile(temporary, 'w', compression=ZIP_STORED) as archive:
+            for name in selected:
+                row = current[name]
+                member = f"units/{int(row['id'])}.bc.gz"
+                unit = raw/member
+                prior_saved = old.get(name, {})
+                data = unit.read_bytes() if unit.is_file() else (
+                    saved.read(member) if saved and prior_saved.get('member') == member
+                    and prior_saved.get('status') == 'retained' else None)
+                source = previous_sources.get(name, {})
+                record = dict(function=name,
+                    triggers=';'.join(reason for reason, present in [
+                        ('lost own-body admission', name in lost),
+                        ('earlier first stop', name in regressed)] if present),
+                    previous_own_admitted=bool(prior[name]['admitted']),
+                    current_compiled=bool(row['compiled']),
+                    current_own_admitted=bool(row['admitted']),
+                    member=member, status='missing',
+                    previous_retained_status=source.get('status', 'unavailable'))
+                if data is not None:
+                    record.update(status='retained')
+                    archive.writestr(member, data)
+                records.append(record)
+            archive.writestr('manifest.json', json.dumps(records, sort_keys=True))
+        temporary.replace(target)
+    finally:
+        if saved:
+            saved.close()
+        temporary.unlink(missing_ok=True)
+    summary = dict(selected=len(records), lost_own_admissions=len(lost),
+        earlier_first_stops=len(set(regressed)), retained=sum(r['status']=='retained' for r in records),
+        missing=sum(r['status']=='missing' for r in records), archive_bytes=target.stat().st_size,
+        compiler_calls=0, kvm_calls=0, admission_credit=0)
+    write_packed(raw/'regression-typed-inputs-summary.json.gz', summary, parents=False, mtime=0, sort_keys=True)
+    return records, summary
+
+
+FIELDS = ['function', 'triggers', 'previous_own_admitted', 'current_compiled',
+          'current_own_admitted', 'member', 'status',
+          'previous_retained_status']
+
+
+def publish(raw, previous, output):
+    """Add retention evidence before a scoped successor can retire its inputs."""
+    raw, previous, output = Path(raw), Path(previous), Path(output)
+    rows = list(json_lines(raw/'per-function.jsonl.gz'))
+    prior = read_packed_json(previous/'result.json.gz', binary=True)['root_rows']
+    stops = output/'first-stop-functions.csv'
+    with stops.open() as stream:
+        regressed = {r['function'] for r in csv.DictReader(stream) if r['movement']=='regressed'}
+    records, summary = capture(raw, previous, rows, prior, regressed)
+    manifest = output/'regression-typed-inputs.csv'
+    counts = output/'regression-typed-input-counts.csv'
+    for path, fields, values in [
+        (manifest, FIELDS, records),
+        (counts, ['metric', 'value'], [dict(metric=k, value=v) for k, v in summary.items()])]:
+        with path.open('w') as stream:
+            write_csv_stream(stream, values, fields)
+    analysis = output/'regression-typed-inputs.md'
+    analysis.write_text(f'''# Scoped regression inputs before retirement
+
+Retained **{summary['retained']}/{summary['selected']}** actual current typed inputs for {summary['lost_own_admissions']} lost own-body admissions and {summary['earlier_first_stops']} earlier first stops; {summary['missing']} inputs remain explicitly missing. [Manifest](regression-typed-inputs.csv), [counts](regression-typed-input-counts.csv). These diagnostic/non-admitted inputs add no admission, closure or execution credit.
+
+The compressed ZIP and summary remain at `{raw}/regression-typed-inputs.zip` and `regression-typed-inputs-summary.json.gz`. Current bytes are SHA-read; their exact stage follows the frozen producer. Previous retained admitted-input hashes come from `{previous}/admitted-sources.zip`; no previous or pre-lowering bytes substitute for a missing current input. This host capture launches zero compiler or KVM calls and copies no canonical input. All new analysis/CSV bytes must be pushed before the queued successor retires generated units.
+''')
+    return [analysis, manifest, counts]

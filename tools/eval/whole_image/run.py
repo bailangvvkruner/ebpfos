@@ -1,0 +1,1619 @@
+"""Whole-image compilation and stock-KVM admission; Python only orchestrates."""
+from tools import toolchain
+from tools.common import thread_map
+import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import csv
+from datetime import datetime, timezone
+import gzip
+import io
+import json
+import os
+from pathlib import Path
+import re
+from verifier_diagnostics import classify, verifier_failure, message
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tools'))
+from kvm_guest import GuestProcess
+from kvm_guest.command import qemu_command
+HERE = ROOT / 'archive/experiments/wk-whole-kernel'
+CODE = Path(__file__).resolve().parent
+TOOLS = ROOT / 'tools/componentizer'
+CANONICAL = Path('/workspaces/canonical/20261006-2d3e88d9f')
+DEFAULT_KERNEL_BUILD = None  # Whole-image measurements default to canonical KVM.
+KERNEL_BUILD = None
+NATIVE_SET = None
+NATIVE_REGISTRY = None
+FROZEN_STAGES = None
+BPF_CPU = None
+NATIVE_PREPARATION_SET = None
+PRESERVE_SOURCE_BODIES = True
+PREPARATION_LINKER_MAP = None
+GUEST_MEMORY_MB = 4096
+
+
+from tools.eval.cli import command as evaluation_command
+from runtime.link.pipeline import cached_command, invoke, packed
+
+class GuestIncomplete(RuntimeError):
+    """No complete guest transport; never a function rejection."""
+
+
+PLUGINS = [
+    ('stack-records', 'idioms/stack_record_choices.cpp', 'core analysis passes scalaropts transformutils'),
+    ('sections', 'sections/pass.cpp', 'core analysis passes mc mcparser x86'),
+    ('clamp', 'idioms/user_pointer_clamp.cpp', 'core passes mc mcparser x86'),
+    ('fences', 'idioms/hardware_fences.cpp', 'core passes mc mcparser x86'),
+    ('kop-bindings', 'idioms/koperation_bindings.cpp', 'core analysis passes mc mcparser x86 transformutils'),
+    ('assembly', 'plan/x86_ir_pass.cpp', 'core analysis passes mc mcparser x86 transformutils'),
+    ('memory', 'idioms/memory_loops.cpp', 'core analysis passes transformutils'),
+    ('bounds', 'idioms/coupled_bounds.cpp', 'core analysis passes'),
+    ('cttz', 'whole_kernel/lower_cttz.cpp', 'core passes'),
+    ('types', 'btf_type_pass.cpp', 'core analysis passes'),
+    ('kernel-globals', 'native_set/kernel_global_storage_pass.cpp', 'core analysis passes'),
+    ('abi', 'abi/abi_debug_pass.cpp', 'core passes'),
+    ('subprograms', 'whole_kernel/subprograms.cpp', 'core analysis passes transformutils ipo'),
+    ('returns', 'source_return_types.cpp', 'core passes'),
+    ('induction', 'idioms/pointer_induction.cpp', 'core analysis passes'),
+    ('loop-counts', 'idioms/constant_loop_counts.cpp', 'core analysis passes transformutils'),
+    ('offsets', 'idioms/constant_pointer_offsets.cpp', 'core analysis passes'),
+    ('scaled', 'idioms/scaled_nonzero_guards.cpp', 'core analysis passes'),
+    ('rounded', 'idioms/rounded_indices.cpp', 'core analysis passes'),
+    ('identities', 'idioms/pointer_identities.cpp', 'core analysis passes'),
+    ('roundtrips', 'idioms/guarded_integer_roundtrips.cpp', 'core analysis passes'),
+    ('tables', 'idioms/constant_table_loads.cpp', 'core analysis passes transformutils ipo'),
+    ('scalar-switches', 'idioms/constant_scalar_switches.cpp', 'core passes transformutils'),
+    ('wide-integers', 'idioms/wide_integer.cpp', 'core passes'),
+    ('asm-files', 'plan/asm_file_batch.cpp', 'all'),
+]
+
+
+def file_path(path):
+    return str(Path(path).resolve())
+
+def image_btf():
+    return KERNEL_BUILD/'vmlinux' if KERNEL_BUILD else CANONICAL/'vmlinux.btf'
+
+
+def codegen_flags():
+    from runtime.link.pipeline import codegen_flags as target_flags
+    return target_flags(BPF_CPU or ("v4" if KERNEL_BUILD else "v3"))
+
+
+def codegen_binary(build):
+    # Historical frozen compilers have only llc; new builds use its ordinary
+    # LLVM target pipeline with natural scalar spill layout.
+    candidate = build/'bpf-codegen'
+    return candidate if candidate.is_file() else Path(shutil.which('llc-18'))
+
+
+def image_binary():
+    return KERNEL_BUILD/'arch/x86/boot/bzImage' if KERNEL_BUILD else CANONICAL/'image.bzImage'
+
+
+def canonical_input(path):
+    return Path(path).resolve().is_relative_to(CANONICAL.parent.resolve())
+
+
+def capture_native_inline(run, source):
+    # Canonical inputs are durable borrowed assets, including the small native
+    # frame IR. Its digest is already in identity.json; do not duplicate it in
+    # raw output. Noncanonical derived inputs can disappear with task scratch.
+    if not canonical_input(source):
+        packed(run/'native-inline.bc.gz', Path(source).read_bytes())
+
+
+def native_inline_ir(build=None):
+    if not NATIVE_SET or not KERNEL_BUILD:
+        return None
+    frozen = build/'inputs/native-inline.bc' if build else None
+    if frozen is not None and frozen.is_file():
+        return frozen
+    emitted = KERNEL_BUILD/'kernel/ebpfos/native_inline.o'
+    if not emitted.is_file():
+        return None
+    if frozen is None:
+        return emitted
+    if canonical_input(emitted):
+        frozen.parent.mkdir(parents=True, exist_ok=True)
+        frozen.symlink_to(emitted.resolve())
+        return frozen
+    # This derived compiler input may be borrowed through a task's build
+    # symlink. Keep its actual bytes before that task retires its scratch.
+    data = emitted.read_bytes()
+    frozen.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=frozen.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        stream.write(data)
+    temporary.replace(frozen)
+    return frozen
+
+
+def libbpf_archive():
+    override = os.environ.get('EBPFOS_LIBBPF_ARCHIVE')
+    if override:
+        return Path(override).resolve()
+    # L1 adds pre-load field-access options. The stock prebuilt archive drops
+    # them even when its callback is compiled with the matching headers.
+    if KERNEL_BUILD:
+        source = (KERNEL_BUILD.parent/'source/tools/lib/bpf/libbpf.a').resolve()
+        image = (KERNEL_BUILD/'tools/bpf/resolve_btfids/libbpf/libbpf.a').resolve()
+        return source if source.is_file() or not image.is_file() else image
+    return (CANONICAL/'libbpf-current-cc0b.a').resolve()
+
+
+def configure_image(args, identity=None):
+    global KERNEL_BUILD, NATIVE_SET, NATIVE_REGISTRY, NATIVE_PREPARATION_SET, BPF_CPU, PRESERVE_SOURCE_BODIES, PREPARATION_LINKER_MAP
+    requested_cpu = getattr(args,"bpf_cpu",None)
+    recorded_cpu = identity.get("bpf_cpu","v3") if identity is not None else None
+    BPF_CPU = requested_cpu or recorded_cpu
+    selected = args.kernel_build
+    if selected is None:
+        selected = identity.get('kernel_build') if identity is not None else DEFAULT_KERNEL_BUILD
+    KERNEL_BUILD = Path(selected).resolve() if selected else None
+    native_set = getattr(args, 'native_set', None)
+    if native_set is None and identity is not None:
+        native_set = identity.get('native_set')
+    NATIVE_SET = Path(native_set).resolve() if native_set else None
+    registry = getattr(args, 'native_registry', None)
+    if registry is None and identity is not None:
+        registry = identity.get('native_registry')
+    NATIVE_REGISTRY = Path(registry).resolve() if registry else None
+    def option(name):
+        return getattr(args, name, None) or (identity.get(name) if identity else None)
+    preparation = option('native_preparation_set')
+    NATIVE_PREPARATION_SET = Path(preparation).resolve() if preparation else None
+    PRESERVE_SOURCE_BODIES = True
+    linker_map=option('preparation_linker_map')
+    PREPARATION_LINKER_MAP=Path(linker_map).resolve()if linker_map else None
+
+
+def source_key():
+    return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+
+
+def packed_compiler_output(path, data, share=False):
+    packed(path, data)
+
+def packed_rows(path, rows):
+    """Publish large per-function rows without retaining the encoded table."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(path, 'wb', compresslevel=6) as stream:
+        for row in rows:
+            stream.write((json.dumps(row, sort_keys=True)+'\n').encode())
+
+
+def undefined_symbols(object_bytes, object_path, log):
+    """Reuse the real ELF symbol query before materializing a warm leaf."""
+    tool = Path(shutil.which('llvm-nm-18'))
+    object_path = Path(object_path)
+    object_path.parent.mkdir(parents=True, exist_ok=True)
+    object_path.write_bytes(object_bytes)
+    argv = [str(tool), '--undefined-only', str(object_path)]
+    measured = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    packed(log, (json.dumps(dict(argv=argv, rc=measured.returncode))+'\n').encode()
+           +measured.stdout+measured.stderr)
+    if measured.returncode:
+        raise subprocess.CalledProcessError(measured.returncode, argv,
+                                            measured.stdout, measured.stderr)
+    # Stderr remains evidence, rather than becoming an apparent undefined
+    # symbol and changing the existing stdout-only leaf-routing decision.
+    return measured.stdout.decode()
+
+
+
+
+def build_all(build, run, jobs, *, source_root=None):
+    source_root = ROOT if source_root is None else Path(source_root).resolve()
+    tasks = [(name + '.so', name + '.so') for name, _, _ in PLUGINS]
+    tasks += [(name, name) for name in (
+        'bpf-codegen', 'units', 'driver', 'source-reader', 'loader', 'field-tool',
+        'scope-callx', 'scope-arguments', 'result-codec', 'compiled-calls', 'linker')]
+    tasks += [('field_authority.o', 'field-authority.o'),
+              ('field_authority_load.o', 'field-authority-load.o')]
+    environment = dict(os.environ)
+    environment['PYTHONPATH'] = str(ROOT) + os.pathsep + environment.get('PYTHONPATH', '')
+    command = [sys.executable, Path(toolchain.__file__).with_name('__main__.py'),
+               '--source-root', source_root, '--output', build, '--jobs', str(jobs)]
+    for _, target in tasks:
+        command += ['--target', target]
+    rc, text = invoke(command, run/'build/tools.gz', environment, timeout=None)
+    if rc:
+        raise RuntimeError(f'build tools: {text[-2000:]}')
+    for name, target in tasks:
+        if name != target:
+            (build/target).replace(build/name)
+
+
+
+def prepare_scope_source(args, build, run, source):
+    """Apply C at the measured image stage, before per-function lowering."""
+    if 'C' not in getattr(args, 'verifier_scope', []):
+        return source
+    from componentizer.scope.prepare import prepare_c
+    def command(label, argv):
+        rc, output = invoke(argv, run/'scope'/(label+'.gz'))
+        if rc:
+            raise RuntimeError('verifier scope C: '+output[-2000:])
+    if not (build/'scope-callx').is_file():
+        command('build-scope-callx', ['python3', str(ROOT / 'tools/compiler.py'), 'scope',
+                                    'build-callx', build/'scope-callx'])
+    packed(run/'compiler/scope-callx.gz', (build/'scope-callx').read_bytes())
+    packed(run/'scope/compiler.json.gz', json.dumps(dict(
+        tool='scope-callx', path=file_path(build/'scope-callx'))).encode())
+    result = prepare_c(source, build/'scope-callx', build/'scope', command)
+    report = result['report']
+    packed(run/'scope'/(report.name+'.gz'), report.read_bytes())
+    return result['source']
+
+
+def prepare_scope_arguments(args, build, run, source):
+    """Apply requested argument rules in their measured gain order."""
+    from componentizer.scope.argument_preparation import prepare_arguments
+    def command(label, argv):
+        rc, output = invoke(argv, run/'scope'/(label+'.gz'))
+        if rc: raise RuntimeError('verifier scope arguments: '+output[-2000:])
+        return output
+    for option in ('A', 'B'):
+        if option not in getattr(args, 'verifier_scope', []): continue
+        if not (build/'scope-arguments').is_file():
+            command('build-scope-arguments', ['python3', str(ROOT / 'tools/compiler.py'), 'scope', 'build', build/'scope-arguments'])
+        packed(run/'compiler/scope-arguments.gz', (build/'scope-arguments').read_bytes())
+        packed(run/'scope/arguments-compiler.json.gz', json.dumps(dict(
+            tool='scope-arguments', path=file_path(build/'scope-arguments'))).encode())
+        result = prepare_arguments(option, source, image_btf(), build/'scope-arguments',
+                                   build/'scope', command)
+        packed(run/'scope'/(result['report'].name+'.gz'), result['report'].read_bytes())
+        source = result['source']
+    return source
+
+
+def environment():
+    # Native imports are explicitly selected for one registered L1 image.
+    # An inherited variable must not alter a stock or historical preparation.
+    env = {name:value for name,value in os.environ.items()
+           if name not in ('EBPFOS_NATIVE_SET', 'EBPFOS_NATIVE_INLINE_IR', 'EBPFOS_NATIVE_REGISTRY')}
+    env['EBPFOS_TYPE_BTF'] = str(image_btf())
+    if KERNEL_BUILD:
+        link = image_btf().resolve().with_name('link.json')
+        if link.is_file():
+            inline = json.loads(link.read_text()).get('native_inline_inputs', {})
+            if inline.get('source_archive'):
+                native_build = Path(inline['source_archive']).parent
+                env.update(EBPFOS_NATIVE_BUILD_TREE=str(native_build),
+                           EBPFOS_NATIVE_SOURCE_TREE=str((native_build/'source').resolve()))
+        features = image_btf().resolve().with_name('feature-bits.tsv')
+        env.pop('EBPFOS_ASM_FILES_FEATURES', None)
+        # The assembler requests a capture when an alternative needs it.
+        # An absent optional sidecar must not abort unrelated source bodies.
+        if features.is_file():
+            env['EBPFOS_ASM_FILES_FEATURES'] = str(features)
+        env.pop('P_X86_TABLE', None)
+    else:
+        env.update(EBPFOS_ASM_FILES_FEATURES=str(CANONICAL/'feature-bits.tsv'),
+                   P_X86_TABLE=str(CANONICAL/'p-source-table.tsv'))
+    if NATIVE_SET:
+        env['EBPFOS_NATIVE_SET'] = str(NATIVE_SET)
+        if NATIVE_REGISTRY:
+            env['EBPFOS_NATIVE_REGISTRY'] = str(NATIVE_REGISTRY)
+    return env
+
+
+def preparation_linker_map(snapshot):
+    # Frozen compilers retain their original preparation interface. Earlier
+    # unit readers have no linker-map option; current snapshots record this
+    # actual input and can repeat the same preparation for an image comparison.
+    if PREPARATION_LINKER_MAP is not None:return PREPARATION_LINKER_MAP
+    if snapshot:
+        with gzip.open(snapshot/'identity.json.gz', 'rt') as stream:
+            if 'linker.map' not in json.load(stream)['input']:
+                return None
+    return CANONICAL/'linker.map'
+
+
+def inventory_table(build, source, directory, log, kind):
+    """Reuse the reader's exact table; output directories do not affect its IR."""
+    reader = build/'units'
+    argv = [reader, '--input', source, '--out', directory, '--inventory']
+    result = invoke(argv, log)
+    return result
+
+
+def assembly_passes():
+    return 'ebpfos-image-nonnull-source,ebpfos-koperation-bindings,ebpfos-asm-file-batch,verify'
+
+
+def prepare_native_set(build, run, source, *, catalog=False):
+    if not NATIVE_SET:
+        return source
+    declaration = build/'inputs/native-preparation.def' if NATIVE_PREPARATION_SET else build/'inputs/native-set.def'
+    output = build/'native.bc'
+    env = dict(environment(), EBPFOS_NATIVE_SET=str(declaration))
+    inputs = {'unit':source, 'btf':image_btf(), 'native-set':declaration}
+    inline = native_inline_ir(build)
+    if inline:
+        env['EBPFOS_NATIVE_INLINE_IR'] = str(inline)
+        inputs['native-inline'] = inline
+    rc, text = cached_command('image/native-set',
+        ['opt-18', '-load-pass-plugin='+str(build/'types.so'),
+         '-passes=ebpfos-closed-image-nonnull,'+
+         ('ebpfos-native-preparation' if catalog else 'ebpfos-native-set')+',verify', source, '-o', output],
+        run/'native-set.gz', inputs,
+        {'unit':output}, env)
+    if rc: raise RuntimeError('whole-image native imports: '+text[-2000:])
+    return output
+
+
+def reuse_prepared_snapshot(snapshot, compare_stock=None):
+    # Native imports need the ordinary fresh assembly/binding preparation.
+    # A retained compiler can still compile them; only its prepared source
+    # snapshot is unsuitable. Use the existing fresh path instead of refusing.
+    return bool(snapshot and not compare_stock and not NATIVE_SET)
+
+
+def prepare_native_boundaries(build, run, *, source=None, catalog=False, preserve_source_bodies=False):
+    source = source if source is not None else build/'assembly.bc'
+    prepared = build/'native-boundary.bc'
+    env = dict(environment(), EBPFOS_SOURCE_ELF=str(CANONICAL/'vmlinux'))
+    inputs = {'unit': source, 'source_elf': CANONICAL/'vmlinux'}
+    plugins = ['-load-pass-plugin='+str(build/'loop-counts.so')]
+    passes = 'ebpfos-finite-loop-calls,verify'
+    if preserve_source_bodies:
+        # Keep the source callee boundary intact until each independent root
+        # selects its checked imports. Native checking remains unchanged.
+        env['EBPFOS_PRESERVE_SOURCE_CALLS'] = '1'
+        passes = 'verify'
+    if NATIVE_SET:
+        # Lifting can expose another source alias. Retain the same checked
+        # native boundary before the static pass considers its trampoline.
+        declaration = build/'inputs/native-preparation.def' if NATIVE_PREPARATION_SET else build/'inputs/native-set.def'
+        env['EBPFOS_NATIVE_SET'] = str(declaration)
+        inputs.update(btf=image_btf(), native_set=declaration)
+        inline = native_inline_ir(build)
+        if inline:
+            env['EBPFOS_NATIVE_INLINE_IR'] = str(inline)
+            inputs['native-inline'] = inline
+        plugins.insert(0, '-load-pass-plugin='+str(build/'types.so'))
+        # A complete module catalog deliberately retains source signatures
+        # that still need an ABI adapter. Do not turn those unrelated bodies
+        # into a global refusal after assembly; strict imports run per unit.
+        native_pass = 'ebpfos-native-preparation-reconcile' if catalog else 'ebpfos-native-set'
+        passes = native_pass+','+passes.removesuffix(',verify')+','+native_pass+',verify'
+    rc, text = cached_command('image/bindings',
+        ['opt-18', *plugins, '-passes='+passes,
+         source, '-o', prepared],
+        run/'bindings.gz', inputs, {'unit': prepared},
+        env)
+    if rc: raise RuntimeError('whole-image bindings: '+text[-2000:])
+    return prepared
+
+
+def stages(build, source, work, *, granular=False):
+    if FROZEN_STAGES is not None: return FROZEN_STAGES
+    from runtime.link.pipeline import optimizer_stages, stage_group
+    object_types = 'ebpfos-btf-object-types' if KERNEL_BUILD else 'ebpfos-btf-types'
+    return ([('native-boundary', ['types'], 'ebpfos-native-set,verify')] if NATIVE_SET else []) + [
+        *stage_group('idioms', [
+            ('idioms', ['loop-counts'], 'ebpfos-source-loop-progress'),
+            ('sections', ['sections'], 'u-section-conventions'),
+            ('clamp', ['clamp'], 'ebpfos-user-pointer-clamp'),
+            ('source-fences', ['fences'], 'ebpfos-hardware-fences,verify'),
+        ], granular=granular),
+        *stage_group('assembly', [
+            ('kop-bindings', ['kop-bindings'], 'ebpfos-koperation-bindings'),
+            ('assembly', ['assembly'], 'p-x86-lower,verify'),
+        ], granular=granular),
+        *optimizer_stages(granular=granular),
+        *stage_group('types', [
+            ('bpf-fences', ['fences'], 'ebpfos-bpf-fences'),
+            ('wide-integers', ['wide-integers'], 'ebpfos-wide-integers'),
+            ('types', ['types'], object_types),
+            ('abi', ['abi'], 'ebpfos-abi-debug'),
+            ('subprograms', ['subprograms'], 'ebpfos-component-subprograms,verify'),
+        ], granular=granular),
+    ] + ([
+        # Source-frame and native boundary reconstruction retain their existing
+        # order; these declarations can become materialized after storage binds.
+        ('native-reconcile', ['types'], 'ebpfos-native-reconcile,verify'),
+    ] if NATIVE_SET else [])
+
+
+def lower(build, source, work, logdir, planned=None, stage_complete=None, *, combine=False):
+    if planned is None:
+        planned = stages(build, source, work)
+    if combine and planned and stage_complete is None:
+        return lower_pipeline(build, source, work, logdir, planned)
+    return lower_stages(build, source, work, logdir, planned, stage_complete)
+
+def final_lowered_unit(work, planned):
+    """Retain the IR actually passed to codegen, including late checked edges."""
+    return work/(planned[-1][0]+'.bc')
+
+
+def emit_unit(kind, build, source, output, log, *, defer_outputs=False):
+    from runtime.link.pipeline import BackendFailure, emit
+    def execute(command):
+        return cached_command(kind, command, log, {'unit':source}, {'object':output},
+                              environment(), defer_outputs=defer_outputs, timeout=None)
+    try:
+        return emit(Path(log).parent, source, output, codegen=codegen_binary(build),
+                    flags=[*codegen_flags(), '--source-invariants'], execute=execute)
+    except BackendFailure as error:
+        return error.returncode, error.output
+
+
+def lower_stages(build, source, work, logdir, planned, stage_complete=None):
+    current = source
+    for stage, plugins, passes in planned:
+        output = work/(stage+'.bc')
+        rc, text = cached_command('lower/'+stage,
+            ['opt-18', *['-load-pass-plugin='+str(build/(p+'.so')) for p in plugins],
+            '-passes='+passes, current, '-o', output], logdir/(stage+'.gz'),
+            {'unit':current}, {'unit':output}, lowering_environment(build, passes), defer_outputs=True, timeout=None)
+        if rc: return stage, text, None
+        if stage_complete is not None: stage_complete(stage, output)
+        current = output
+    output = work/'program.o'
+    rc, text = emit_unit('lower/codegen', build, current, output,
+                         logdir/'codegen.gz', defer_outputs=True)
+    return ('codegen', text, None) if rc else ('compiled', '', output)
+
+
+
+def lower_pipeline(build, source, work, logdir, planned):
+    """Combine LLVM stages, reopening opt at the x86-to-BPF target boundary."""
+    # opt constructs its target machine before running any pass. Assembly
+    # changes the module triple/layout to BPF, so the remaining transformations
+    # must start with that target, just as their separate invocations did.
+    boundary = next((i+1 for i, (name, _, _) in enumerate(planned)
+                     if name == 'assembly'), len(planned))
+    current = source
+    for group in (planned[:boundary], planned[boundary:]):
+        if not group:
+            continue
+        plugins = dict.fromkeys(p for _, names, _ in group for p in names)
+        # Keep pass-manager and fresh-analysis boundaries, plus the original
+        # O2 extension-plugin registration order (memory, cttz, returns).
+        passes = ','.join('module('+passes+'),invalidate<all>' for _, _, passes in group)
+        output = final_lowered_unit(work, group)
+        command = ['opt-18', *['-load-pass-plugin='+str(build/(p+'.so')) for p in plugins],
+                   '-passes='+passes, current, '-o', output]
+        log = logdir/(group[-1][0]+'-pipeline.gz')
+        pass
+        try:
+            rc, text = invoke(command, log, lowering_environment(
+                build, ','.join(passes for _, _, passes in group)), timeout=None)
+        except OSError:
+            return lower_stages(build, source, work, logdir, planned)
+        if rc:
+            return lower_stages(build, source, work, logdir, planned)
+        # Terminal outcome storage consumes a receipt per logical stage.
+        # Each names its actual combined invocation and diagnostics.
+        receipt = log.read_bytes()
+        for stage, _, _ in group:
+            (logdir/(stage+'.gz')).write_bytes(receipt)
+        current = output
+    output = work/'program.o'
+    rc, text = emit_unit('lower/codegen', build, current, output,
+                         logdir/'codegen.gz', defer_outputs=True)
+    return ('codegen', text, None) if rc else ('compiled', '', output)
+
+
+def native_readers():
+    """The persistent tree's Native IR reduced to readonly reader bodies
+    (tools/aot/tree.mk, native-readers.bc), once it is built."""
+    if not KERNEL_BUILD:
+        return None
+    readers = image_btf().resolve().with_name('native-readers.bc')
+    return readers if readers.is_file() else None
+
+
+def lowering_environment(build, passes):
+    """Give source-frame import passes their real retained inline bodies."""
+    env = environment()
+    if 'ebpfos-native-set' in passes.split(',') and 'EBPFOS_NATIVE_INLINE_IR' not in env:
+        inline = native_inline_ir(build)
+        if inline is not None:
+            env['EBPFOS_NATIVE_INLINE_IR'] = str(inline)
+    # TypeRecovery imports readonly readers from the reduced Native IR rather
+    # than opening the whole linked IR for every unit.
+    readers = native_readers()
+    if readers is not None and {'ebpfos-btf-object-types', 'ebpfos-btf-types'} & set(passes.split(',')):
+        env['EBPFOS_NATIVE_BODY_IR'] = str(readers)
+    return env
+
+
+def instruction_count(obj, function):
+    symbols = subprocess.check_output(['llvm-readelf-18', '--symbols', '--wide', obj], text=True)
+    for line in symbols.splitlines():
+        fields = line.split()
+        if len(fields) >= 8 and fields[3] == 'FUNC' and fields[-1] == function:
+            return int(fields[2]) // 8
+    return None
+
+
+def compile_all(build, run, prepared, inventory, jobs, limit, completed=None):
+    rows = {index:row for index,row in (completed or {}).items()
+            if row.get('compiler_stage') != 'native_entry'}; lock = threading.Lock()
+    cached = frozenset(rows)
+    from scratch import unit_directory
+    work = unit_directory(build)
+    names = {int(r['id']): r['function'] for r in inventory}
+    def compile_one(index, extracted_bytes=None):
+        folder = work/str(index)
+        source = work/f'{index}.bc'
+        logdir = run/'compile'/str(index)
+        folder.mkdir(exist_ok=True)
+        if extracted_bytes is not None:
+            source.write_bytes(extracted_bytes)
+        stage, text, obj = lower(build, source, folder, logdir)
+        row = dict(id=index, function=names[index], compiled=bool(obj), compiler_stage=stage,
+                   compiler_message=message(text), instructions=None, admitted=False,
+                   verification='pending', shared_state_external=True)
+        if obj:
+            row['instructions'] = instruction_count(obj, names[index])
+            packed_compiler_output(run/'objects'/f'{index}.o.gz', obj.read_bytes(), share=True)
+            packed_compiler_output(run/'units'/f'{index}.bc.gz',
+                final_lowered_unit(folder, stages(build, None, None)).read_bytes(), share=True)
+        with lock:
+            rows[index] = row
+            if len(rows) % 100 == 0: print(f'compiled attempts {len(rows)}/{len(inventory)}; emitted {sum(r["compiled"] for r in rows.values())}', flush=True)
+        packed(run/'rows'/f'{index}.json.gz', json.dumps(row).encode())
+    # Readers write disjoint unit IDs. The pipe provides extraction back
+    # pressure; no shared output requires serialization between readers.
+    shards = jobs
+    # --count bounds the global inventory range, before shard filtering.
+    # Allow up to 128 roots per reader with >=4 shards, capped at 2048
+    # inventory entries; retain the existing range for fewer workers.
+    reader_window = min(2048, max(512, 128 * shards))
+    failed = []
+    readers = set()
+
+    def stop_readers():
+        # These are this compilation's extractors, never another run's jobs.
+        for reader in readers:
+            if reader.poll() is None:
+                reader.terminate()
+
+    def completed(future):
+        with lock:
+            if not future.cancelled() and future.exception() is not None and not failed:
+                failed.append(future)
+                stop_readers()
+
+    def submit(index):
+        with lock:
+            if failed:
+                failed[0].result()
+        future = compilers.submit(compile_one, index)
+        future.add_done_callback(completed)
+        with lock:
+            futures.append(future)
+
+    with ThreadPoolExecutor(max_workers=jobs) as compilers:
+        futures = []
+        def shard(index):
+            # LLVMContext keeps uniqued cloned debug metadata until destroyed.
+            # Fresh readers bound that growth; reparsing costs seconds rather
+            # than letting one full-image reader consume all shared memory.
+            from tools.eval.whole_image.function_selection import extraction_ranges
+            for start,count,selected in extraction_ranges(inventory,reader_window):
+                if not selected and all(unit_id in cached for unit_id in range(start,start+count)
+                                        if unit_id in names):
+                    continue
+                argv = [build/'units', '--input', prepared, '--out', work, '--shard', str(index),
+                    '--shards', str(shards)]
+                if selected:argv += ['--select',selected]
+                else:
+                    argv += ['--start',str(start),'--count',str(count)]
+                    if limit: argv += ['--limit', str(limit)]
+                logpath = work/f'extract-{index}-{start}.log'
+                with logpath.open('wb') as log:
+                    p = subprocess.Popen(list(map(str, argv)), stdout=subprocess.PIPE, stderr=log, text=True)
+                    with lock:
+                        readers.add(p)
+                        if failed:
+                            stop_readers()
+                    try:
+                        for line in p.stdout:
+                            unit_id = int(line.strip())
+                            if unit_id in cached:
+                                continue
+                            submit(unit_id)
+                        rc = p.wait()
+                    finally:
+                        with lock:
+                            readers.discard(p)
+                        if p.poll() is None:
+                            p.terminate()
+                        p.stdout.close()
+                        p.wait()
+                        log.flush()
+                        packed(run/'extraction'/f'{index}-{start}.gz', logpath.read_bytes())
+
+                with lock:
+                    if failed:
+                        failed[0].result()
+                if rc: raise RuntimeError(f'extractor shard {index} range {start} exited {rc}')
+        with thread_map(shard, range(shards), jobs=shards, futures=True) as completed_shards:
+            for f in completed_shards: f.result()
+        for f in as_completed(futures): f.result()
+    return rows
+
+
+def reachable(root, graph):
+    from native_dependencies import ebpf_callees
+    pending = [root]; seen = set(); external = set(); indirect = False
+    while pending:
+        name = pending.pop()
+        if name in seen: continue
+        if name not in graph: external.add(name); continue
+        seen.add(name); row = graph[name]; indirect |= bool(int(row['indirect']))
+        pending.extend(ebpf_callees(row))
+    return seen, external, indirect
+
+
+def assemble_all(build, run, prepared, inventory, rows, jobs, indices=None, retry_resources=True,
+                 standalone_units=False):
+    graph = {r['function']: r for r in inventory}; ids = {r['function']: int(r['id']) for r in inventory}
+    from reachability import Reachability
+    # The watcher keeps imported modules across compiler/image boundaries.
+    import importlib
+    Reachability = importlib.reload(importlib.import_module('reachability')).Reachability
+    reach = Reachability(graph)
+    out = build/'loads'; out.mkdir(exist_ok=True)
+    pass
+    def assemble(index):
+        row = rows[index]
+        if not row['compiled']:
+            row['verification'] = 'native_entry' if row.get('native_entry') else 'not_compiled'; return
+        members, externals, indirect = reach(row['function'])
+        missing = sorted(n for n in members if not rows[ids[n]]['compiled'])
+        row['blocking_callees'] = missing + sorted(externals)
+        if missing or externals or indirect:
+            row['closure_blocker'] = 'uncompiled_callee' if missing else 'unavailable_body' if externals else 'unresolved_indirect_call'
+        if row['verification'] != 'pending': return
+        folder = out/str(index)
+        created_folder = False
+        logs = run/'link'/str(index)
+        standalone = standalone_units or bool(row.get('closure_blocker'))
+        source_bytes = None
+        if standalone:
+            from native_dependencies import available_compiled_members
+            available = available_compiled_members(row['function'], graph, rows)
+            if available:
+                object_bytes = gzip.decompress((run/'objects'/f'{index}.o.gz').read_bytes())
+                unresolved = undefined_symbols(object_bytes, folder/'unit.o', logs/'symbols.gz')
+                created_folder = folder.exists()
+                symbols = {line.split()[-1] for line in unresolved.splitlines() if line.split()}
+                if symbols & (available - {row['function']}):
+                    required = {row['function']: symbols}
+                    def actual_imports(name):
+                        if name not in required:
+                            data = gzip.decompress((run/'objects'/f'{ids[name]}.o.gz').read_bytes())
+                            text = undefined_symbols(data, folder/f'compiled-{ids[name]}.o',
+                                                     logs/f'compiled-symbols-{ids[name]}.gz')
+                            required[name] = {line.split()[-1] for line in text.splitlines() if line.split()}
+                        return required[name]
+                    available = available_compiled_members(row['function'], graph, rows, actual_imports)
+                else:
+                    # Source edges erased from this compiler product need no
+                    # provider import; retain its own emitted helpers only.
+                    available = {row['function']}
+                # Apply compiled-unit lowering to leaves as well as callers.
+                # Preserve this caller's actual native imports and already
+                # checked physical ABI. Rebuilding it from the whole image
+                # would lose its per-root native boundary. The normal typed
+                # linker joins the retained compiled providers instead.
+                # A warm symbol query returns without materializing unit.o
+                # or its directory; the linker still needs real scratch.
+                folder.mkdir(exist_ok=True)
+                created_folder = True
+                memberfile = folder/'compiled-members'
+                memberfile.write_text('\n'.join(sorted(available))+'\n')
+                table = folder/'compiled-units.tsv'
+                inputs = {'members':memberfile}
+                lines = ['function\tunit']
+                for name in sorted(available):
+                    unit = folder/f'compiled-{ids[name]}.bc'
+                    unit.write_bytes(gzip.decompress((run/'units'/f'{ids[name]}.bc.gz').read_bytes()))
+                    inputs[name] = unit
+                    lines.append(name+'\t'+unit.name)
+                table.write_text('\n'.join(lines)+'\n')
+                inputs['units'] = table
+                linked = folder/'compiled-source.bc'
+                rc, text = cached_command('link/compiled-dependencies',[
+                    build/'linker','--compiled-units','--units',table,'--members',memberfile,
+                    '--entry',row['function'],'--out',linked,'--graph',folder/'graph.tsv'],
+                    logs/'compiled-dependencies.gz',inputs,
+                    {'unit':linked,'graph':folder/'graph.tsv'}, timeout=None)
+                if rc:
+                    row.update(verification='link_failure',verifier_class='component_link',
+                               verifier_message=message(text))
+                    return
+                source_bytes = linked.read_bytes()
+                row['partial_compiled_members'] = sorted(available)
+        if not standalone and len(members) == 1:
+            # A closed leaf with no undefined ELF symbols already contains
+            # every source dependency. Reuse this run's independently compiled
+            # unit; no whole-image parse or repeat lowering is necessary.
+            unit_object = folder/'unit.o'
+            object_bytes = gzip.decompress((run/'objects'/f'{index}.o.gz').read_bytes())
+            standalone = not undefined_symbols(object_bytes, unit_object, logs/'symbols.gz').strip()
+            created_folder = folder.exists()
+        if not created_folder: folder.mkdir(exist_ok=True)
+        if standalone:
+            # Use the real compiled leaf, or retain ordinary unresolved symbols
+            # for open graphs. Libbpf's actual link rejection is measured in
+            # KVM, never relabeled as a stock-verifier rejection or replaced by
+            # a generated callee.
+            (folder/'source.bc').write_bytes(source_bytes if source_bytes is not None else
+                gzip.decompress((run/'units'/f'{index}.bc.gz').read_bytes()))
+            rc, text = 0, ''
+        else:
+            # Only a missed image link consumes the selected source members.
+            # Direct units and terminal restores need no membership file.
+            memberfile = folder/'members'
+            memberfile.write_text('\n'.join(sorted(members))+'\n')
+            rc, text = cached_command('link/source',
+                [build/'linker', '--input', prepared, '--members', memberfile,
+                '--entry', row['function'], '--out', folder/'source.bc', '--graph', folder/'graph.tsv'], logs/'source.gz',
+                {'image-unit':prepared,'members':memberfile}, {'unit':folder/'source.bc','graph':folder/'graph.tsv'}, timeout=None)
+        failure_stage = 'source'
+        if not rc:
+            # All source members are global except helpers the existing compiler
+            # keeps static. The driver only supplies test storage; never runs.
+            rc, text = cached_command('link/driver',
+                [build/'driver', '--input', folder/'source.bc', '--entry', row['function'],
+                '--btf', CANONICAL/'vmlinux.btf', '--out', folder/'driver.bc',
+                *(['--published-contracts'] if standalone else [])], logs/'driver.gz',
+                {'unit':folder/'source.bc'}, {'unit':folder/'driver.bc'}, env=environment())
+            failure_stage = 'driver'
+        if rc:
+            row.update(verification='link_failure', verifier_class='component_link', verifier_message=message(text))
+        else:
+            if standalone:
+                obj = folder/'program.o'
+                rc, text = emit_unit('link/codegen', build, folder/'driver.bc', obj,
+                                     logs/'codegen.gz')
+                stage = 'codegen'
+                if rc: obj = None
+            else: stage, text, obj = lower(build, folder/'driver.bc', folder, logs)
+            if obj:
+                if KERNEL_BUILD:
+                    from linked_authority import emit as emit_linked_authority
+                    authority_source = (folder/'driver.bc' if standalone else
+                                        final_lowered_unit(folder, stages(build, None, None)))
+                    emit_linked_authority(sys.modules[__name__], build, authority_source, folder, logs)
+                object_bytes = obj.read_bytes()
+                packed_compiler_output(run/'load-objects'/f'{index}.o.gz', object_bytes, share=True)
+                row['verification'] = 'ready'
+            else:
+                row.update(verification='link_failure', verifier_class='linked_'+stage, verifier_message=message(text))
+                failure_stage = stage
+
+    selected_indices = tuple(rows if indices is None else indices)
+    from tools.eval.whole_image.work_pool import results as work_results
+    for count, _ in enumerate(work_results(selected_indices, assemble, jobs), 1):
+        if count % 100 == 0: print(f'load preparation {count}/{len(selected_indices)}', flush=True)
+    if retry_resources:
+        failed = preparation_resource_failures(run, rows)
+        if failed: retry_preparations(build, run, prepared, inventory, rows, failed)
+    return [i for i, r in rows.items() if r['verification'] == 'ready']
+
+
+def preparation_resource_failures(run, rows):
+    """Find killed or timed-out preparations; compiler diagnostics stay final."""
+    failed = {}
+    for index, row in rows.items():
+        if row['verification'] != 'link_failure': continue
+        for path in (run/'link'/str(index)).glob('*.gz'):
+            # Native source graphs are dependency metadata, not command exits.
+            if path.name.endswith(('.json.gz', '.tsv.gz')): continue
+            with gzip.open(path, 'rt') as stream: command = json.loads(stream.readline())
+            if command['rc'] in {-9, 124}:
+                failed[index] = dict(stage=path.stem, rc=command['rc'])
+                break
+    return failed
+
+
+def retry_preparations(build, run, prepared, inventory, rows, failed):
+    """Retry host execution failures once, preserving the original gzip logs."""
+    archive = run/'preparation-retries'/datetime.now(timezone.utc).strftime('%H%M%S%f')
+    archive.mkdir(parents=True)
+    for index in failed:
+        shutil.move(str(run/'link'/str(index)), str(archive/str(index)))
+        rows[index].update(verification='pending', verifier_class=None, verifier_message='')
+    packed(archive/'failures.json.gz', json.dumps(failed).encode())
+    print(f'retry {len(failed)} killed/timed-out preparations with the saved compiler', flush=True)
+    assemble_all(build, run, prepared, inventory, rows, 1, indices=list(failed), retry_resources=False)
+
+
+def guest(build, run, indices, number, cpus):
+    folder = build/f'guest-{number}'; fs = folder/'fs'; fs.mkdir(parents=True, exist_ok=True)
+    for name in ['bin', 'proc', 'dev', 'sys', 'objects', 'output']: (fs/name).mkdir(exist_ok=True)
+    shutil.copyfile('/bin/busybox', fs/'bin/busybox'); (fs/'bin/busybox').chmod(0o755)
+    shutil.copyfile(build/'loader', fs/'loader'); (fs/'loader').chmod(0o755)
+    codec = build/'result-codec'
+    # Older frozen compiler snapshots retain their gzip transport. This helper
+    # runs only after the loaders, so their objects/protocol remain unchanged.
+    compress = '/bin/busybox gzip -c'
+    if codec.is_file():
+        shutil.copyfile(codec, fs/'result-codec'); (fs/'result-codec').chmod(0o755)
+        compress = '/result-codec encode'
+    for index in indices:
+        (fs/'objects'/f'{index}.o').write_bytes(gzip.decompress((run/'load-objects'/f'{index}.o.gz').read_bytes()))
+    (fs/'ids').write_text('\n'.join(map(str, indices))+'\n')
+    fields = run/'field-authority.tsv.gz'
+    field_arg = ''
+    if fields.is_file():
+        shutil.copyfile(fields, fs/'field-authority.tsv.gz')
+        field_arg = '/field-authority.tsv.gz'
+    from linked_authority import table as linked_authority_table
+    for index in indices:
+        if (run/'link'/str(index)/'field-authority.tsv.gz').is_file():
+            (fs/'objects'/f'{index}.fields.gz').write_bytes(
+                gzip.compress(linked_authority_table(run, index), compresslevel=1, mtime=0))
+    (fs/'one').write_text('#!/bin/busybox sh\n'
+        'source="'+field_arg+'"\n'
+        'if [ -f /objects/$1.fields.gz ]; then source=/objects/$1.fields.gz; fi\n'
+        'fields=""\n'
+        'if [ -n "$source" ]; then\n'
+        '  fields=/output/$1.fields\n'
+        '  if ! /bin/busybox gzip -dc "$source" > "$fields"; then\n'
+        '    /bin/busybox rm -f "$fields"\n'
+        '    exit 1\n'
+        '  fi\n'
+        'fi\n'
+        '/loader /objects/$1.o /output/$1 $fields > /output/$1.libbpf 2>&1\n'
+        'rc=$?\n'
+        'if [ -n "$fields" ]; then /bin/busybox rm -f "$fields"; fi\n'
+        'exit "$rc"\n')
+    (fs/'one').chmod(0o755)
+    (fs/'init').write_text(f'''#!/bin/busybox sh
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+/bin/busybox uname -a
+echo WK_CPUS=$(/bin/busybox nproc)
+/bin/busybox xargs -P {cpus} -n 1 /one < /ids
+echo WK_RESULTS_BEGIN
+/bin/busybox tar -cf - -C /output . | {compress} | /bin/busybox base64
+echo WK_RESULTS_END
+echo WK_COMPLETE
+# Flush the completed transport before requesting power-off. The host reclaims
+# images that only halt, and owns the guest even if the controller is killed.
+/bin/busybox sync
+/bin/busybox sleep 1
+/bin/busybox poweroff -f
+'''); (fs/'init').chmod(0o755)
+    listing = subprocess.check_output(['find', '.', '-print0'], cwd=fs)
+    cpio = subprocess.run(['cpio', '--null', '-o', '-H', 'newc', '--quiet'], cwd=fs,
+        input=listing, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+    with (folder/'initramfs.gz').open('wb') as stream: stream.write(gzip.compress(cpio, compresslevel=1))
+    argv = qemu_command(image_binary(), folder/'initramfs.gz',
+        options=('-enable-kvm', '-cpu', 'host', '-smp', str(cpus), '-m', str(GUEST_MEMORY_MB)))
+    serial = folder/'serial.log'
+    with serial.open('wb') as stream:
+        process = GuestProcess(list(map(str,argv)), timeout=1800, stdout=stream, stderr=subprocess.STDOUT)
+        started=time.monotonic();deadline=started+1800
+        booted=False
+        try:
+            while process.poll() is None and time.monotonic() < deadline:
+                with serial.open('rb') as reader:
+                    reader.seek(max(0, serial.stat().st_size-8192)); tail = reader.read()
+                    if not booted:
+                        reader.seek(0);booted=b'WK_CPUS=' in reader.read(65536)
+                booted |= b'WK_CPUS=' in tail
+                if b'WK_COMPLETE' in tail:
+                    process.shutdown()
+                    break
+                # Bound transport startup, retaining raw serial for retry.
+                if not booted and time.monotonic()-started>120: break
+                time.sleep(.5)
+        finally:
+            process.shutdown(grace=0)
+    rc = process.returncode; text = serial.read_text(errors='replace')
+    packed(run/'kvm'/f'{number}.serial.gz', (json.dumps({'argv':list(map(str,argv)), 'rc':rc})+'\n').encode()+text.encode())
+    if 'WK_COMPLETE' not in text:
+        raise GuestIncomplete(f'KVM batch {number} incomplete, rc={rc}; booted={booted}')
+    data = decode_results(text, codec)
+    (run/'kvm'/f'{number}.tar.gz').write_bytes(data)
+    results = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
+        contents = {m.name.removeprefix('./'): archive.extractfile(m).read() for m in archive if m.isfile()}
+        results = completed_load_records(contents, indices)
+        pass
+    missing = sorted(set(indices)-results.keys())
+    if missing:
+        packed(run/'kvm'/f'{number}.missing.json.gz', json.dumps(dict(
+            missing_ids=missing, reason='loader produced no complete measurement record')).encode())
+
+    return results
+
+
+def completed_load_records(contents, indices):
+    """A killed loader can leave only its libbpf output; keep other records."""
+    results = {}
+    for index in indices:
+        if not all(f'{index}.{kind}' in contents for kind in ['json','verifier','libbpf']): continue
+        try: row = json.loads(contents[f'{index}.json'])
+        except json.JSONDecodeError: continue
+        row.update(verifier_log=contents[f'{index}.verifier'].decode(errors='replace'),
+                   libbpf_log=contents[f'{index}.libbpf'].decode(errors='replace'))
+        results[index] = row
+    return results
+
+
+def write_recovered_records(destination, contents, identifiers):
+    """Retain only the new complete triplets; original serials stay untouched."""
+    with tarfile.open(destination, 'w:gz', compresslevel=1) as archive:
+        for index in sorted(identifiers):
+            for kind in ('json', 'verifier', 'libbpf'):
+                name = f'{index}.{kind}'
+                member = tarfile.TarInfo(name)
+                member.size = len(contents[name])
+                archive.addfile(member, io.BytesIO(contents[name]))
+
+
+def decode_results(text, codec=None):
+    encoded = text.split('WK_RESULTS_BEGIN', 1)[1].split('WK_RESULTS_END', 1)[0]
+    # Recover the complete streams from the observed old-init poweroff race.
+    # Preserve the original serial output separately; never edit load logs.
+    encoded = encoded.replace('reboot: Power off not available: System halted instead', '')
+    data = base64.b64decode(''.join(encoded.split()), validate=True)
+    if data.startswith(b'\x28\xb5\x2f\xfd'):
+        if codec is None:
+            raise ValueError('zstd result stream requires its frozen result-codec')
+        # Stream decompression/gzip encoding in the helper, rather than holding
+        # a large uncompressed verifier archive in Python memory. Raw readers
+        # keep their existing gzip-tar format and every original member byte.
+        data = subprocess.run([str(codec), 'decode'], input=data,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              check=True).stdout
+    # Tar iteration can stop at a corrupt apparent end marker without reaching
+    # gzip's checksum. The old console race produced such truncated archives.
+    with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+        while stream.read(1 << 20): pass
+    return data
+
+
+def load_protocol(run, cpus=4, memory_mb=GUEST_MEMORY_MB):
+    # Sysfs exposes kernel BTF to libbpf. Old unmounted-guest metadata stops
+    # must not be reused after that prerequisite is repaired.
+    protocol = dict(verifier_log_level=2,section_layout='ordinary BPF sections',
+                    guest_sysfs='mounted before loading',guest_cpus=cpus,
+                    guest_memory_mb=memory_mb)
+    fields = run/'field-authority.tsv.gz'
+    if fields.is_file():
+        protocol['field_authority'] = str(fields.resolve())
+    return protocol
+
+
+def verify_all(build, run, indices, rows, jobs, batch_size, guest_jobs=None):
+    pending = list(indices)
+    keys = {}; reused = {}; objects = {}
+    pass
+    for attempt in range(2):
+        size = batch_size if not attempt else 1
+        batches = [pending[i:i+size] for i in range(0, len(pending), size)]
+        guests = guest_jobs or min(jobs, max(1, (os.cpu_count() or 1) // 4)); cpus = 4
+        completed = set()
+        with thread_map(lambda item: guest(build, run, item[1],
+                        item[0] if not attempt else f'retry-{attempt}-{item[0]}', cpus),
+                        enumerate(batches), jobs=guests, futures=True) as completed_guests:
+            for f in completed_guests:
+                try: results=f.result()
+                except GuestIncomplete as error:
+                    print(f'guest boot/transport incomplete; raw serial retained; retry only missing loads: {error}',flush=True)
+                    continue
+                for index, measured in results.items():
+                    raw = measured.pop('verifier_log'); libbpf = measured.pop('libbpf_log')
+                    pass
+                    apply_verdict(rows[index], measured, raw, libbpf)
+                    completed.add(index)
+                print(f'KVM batch complete; admitted {sum(r["admitted"] for r in rows.values())}', flush=True)
+        pending = [index for index in pending if index not in completed]
+        if not pending:
+            pass
+            return
+        if not attempt: print(f'retry {len(pending)} loaders missing records in individual guests', flush=True)
+    raise RuntimeError(f'loaders still missing records after individual guest retry: {pending}')
+
+
+def global_root_verified(raw, name):
+    # The canonical stock verifier prints this only for a global subprogram
+    # checked with its BTF prototype. ELF-hidden roots instead become static
+    # and can load using the measurement caller's specialized arguments.
+    from subprograms import SUCCESS, source_name
+    return any(source_name(match[2]) == name for match in SUCCESS.finditer(raw))
+
+
+def apply_verdict(row, measured, raw, libbpf):
+    row.pop('retained_global_successes', None)
+    row.update(measured)
+    evidence = raw + '\n' + '\n'.join(row.get('retained_global_successes', ()))
+    row['global_root_verified'] = global_root_verified(evidence, row['function'])
+    row['admitted'] = row['rc'] == 0 and row['global_root_verified']
+    program_rejected = bool(re.search(r"prog.*(?:BPF program load failed|failed to load|BPF_PROG_LOAD)", libbpf, re.I))
+    row['stock_verifier_attempted'] = program_rejected or row['rc'] == 0
+    if row['rc'] == 0 and not row['admitted']:
+        row.update(verification='not_global', verifier_class='global_linkage',
+                   verifier_message='load succeeded without independent global-root prototype verification',
+                   verifier_instruction=None)
+    elif row['admitted']:
+        row.update(verification='admitted', verifier_class=None, verifier_message='', verifier_instruction=None)
+    else:
+        failure, instruction = verifier_failure(raw or libbpf)
+        row.update(verification='verifier_failure' if program_rejected else 'btf_failure' if raw else 'libbpf_failure',
+                   verifier_message=failure, verifier_instruction=instruction, verifier_class=classify(failure))
+    from subprograms import own_verdict
+    own_verdict(row, raw, verifier_failure, classify)
+    from runtime_scopes import record_runtime_scopes
+    record_runtime_scopes(row, raw)
+
+
+def publish_status(run):
+    """Publish only WK's completed report; leave concurrent staging intact."""
+    path = 'experiments/wk-whole-kernel/STATUS.md'
+    with gzip.open(run/'STATUS.md.gz', 'rt') as stream:
+        (HERE/'STATUS.md').write_text(stream.read())
+    paths = [path]
+    if (run/'STATUS.csv.gz').is_file():
+        (HERE/'STATUS.csv').write_bytes(gzip.decompress((run/'STATUS.csv.gz').read_bytes()))
+        paths.append('experiments/wk-whole-kernel/STATUS.csv')
+    from evidence import publish
+    return publish(ROOT/'results', [run], extra_paths=paths)
+
+
+
+class PreparationInputsMissing(FileNotFoundError):
+    def __init__(self, paths):
+        self.paths = paths
+        super().__init__('required preparation inputs absent: '+', '.join(map(str,paths)))
+
+
+def require_preparation_inputs():
+    paths = [CANONICAL/'assembly-source-objects.tar.gz']
+    if not (ROOT/'results/p-asm-files-20261007.tar.gz').is_file():
+        paths.append(CANONICAL/'image.bzImage')
+    if not (ROOT/'results/p-asm-attribution-20261007.tar.gz').is_file():
+        paths.append(ROOT/'experiments/p-asm-files/canonical-catalog.csv')
+    missing = [path for path in paths if not path.is_file()]
+    if missing: raise PreparationInputsMissing(missing)
+
+
+def run_once(args):
+    global FROZEN_STAGES
+    if not getattr(args, 'limit', 0) and not getattr(args, 'functions_file', None) and not getattr(args, 'compiler_snapshot', None):
+        from tools.eval.whole_image.component_census import run_from_args
+        run_from_args(args)
+        args.component_census_mode = True
+        return source_key()
+    FROZEN_STAGES = None
+    configure_image(args)
+    snapshot = getattr(args,'compiler_snapshot',None)
+    reuse_snapshot = reuse_prepared_snapshot(snapshot, getattr(args,'compare_stock',None) or getattr(args,'fresh_preparation',False))
+    # Aged historical raw is still consumed by assembly preparation. Check
+    # before allocating another run/build or spending a compiler build phase.
+    if not reuse_snapshot: require_preparation_inputs()
+    from componentizer.scope.prepare import validate_options
+    validate_options(args)
+    key = source_key(); stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    run = ROOT/'results'/('wk-'+stamp); run.mkdir(parents=True)
+    build = ROOT/'.build/wk-whole-kernel'/stamp
+    build.mkdir(parents=True)
+    native_input = None
+    inline_input = None
+    if NATIVE_SET:
+        native_input = build/'inputs/native-set.def'
+        native_input.parent.mkdir(parents=True, exist_ok=True)
+        native_input.write_bytes(NATIVE_SET.read_bytes())
+        packed(run/'native-set.def.gz', native_input.read_bytes())
+        if NATIVE_PREPARATION_SET:
+            preparation_input = build/'inputs/native-preparation.def'
+            preparation_input.write_bytes(NATIVE_PREPARATION_SET.read_bytes())
+            packed(run/'native-preparation.def.gz', preparation_input.read_bytes())
+        inline = native_inline_ir()
+        if inline:
+            inline_input = native_inline_ir(build)
+            capture_native_inline(run, inline_input)
+    env = environment()
+    print(f'run {run}; compiler '+('snapshot '+str(snapshot) if snapshot else 'source '+key[:12]),flush=True)
+    if snapshot:
+        from single_pass_benchmark import restore
+        FROZEN_STAGES = restore(build,snapshot,getattr(args,'plugin_replacements',{}))
+    else: build_all(build, run, args.jobs)
+    if getattr(args, 'verifier_scope', []):
+        from componentizer.scope.prepare import direct_stages
+        FROZEN_STAGES = direct_stages(stages(build, None, None))
+    field_table = getattr(args, 'field_authority', None)
+    if field_table:
+        packed(run/'field-authority.tsv.gz', field_table.read_bytes())
+    rc, names = cached_command('image/source-names',
+        [build/'driver', '--input', CANONICAL/'linked-ir.bc', '--out', '/dev/null', '--source-names'],
+        run/'source-names.gz', {'unit':CANONICAL/'linked-ir.bc'}, {})
+    if rc: raise RuntimeError('source debug names: '+names[-2000:])
+    packed(run/'function-debug-names.tsv.gz', names.encode())
+    linker_map = preparation_linker_map(snapshot)
+    identities = {name: file_path(CANONICAL/name) for name in ['linked-ir.bc', 'vmlinux.btf', 'image.bzImage']}
+    for name, variable in [('p-source-table.tsv', 'P_X86_TABLE'), ('feature-bits.tsv', 'EBPFOS_ASM_FILES_FEATURES')]:
+        if variable in env: identities[name] = file_path(Path(env[variable]))
+    if linker_map is not None: identities['linker.map'] = file_path(linker_map)
+    identities['source_btf'] = identities['vmlinux.btf']
+    identities.update({'vmlinux.btf': file_path(image_btf()), 'image.bzImage': file_path(image_binary())})
+    if not KERNEL_BUILD:
+        packed(run/'verifier-limitation.json.gz', json.dumps(dict(
+            image=identities['image.bzImage'],
+            text='Canonical custom Linux 2d3e88d9f: its pinned source has BPF_MAX_SUBPROGS=2048, '
+                 'versus upstream v7.1.8=256. The batch changes no limit; '
+                 'canonical-image verdicts do not establish upstream-stock admission.'
+        )).encode())
+    if native_input:
+        identities['native-set.def'] = file_path(native_input)
+        if NATIVE_REGISTRY:
+            identities['native-registry.def'] = file_path(NATIVE_REGISTRY)
+            packed(run/'native-registry.def.gz', NATIVE_REGISTRY.read_bytes())
+        if NATIVE_PREPARATION_SET:
+            identities['native-preparation.def'] = file_path(preparation_input)
+    if inline_input:
+        identities['native-inline.bc'] = file_path(inline_input)
+    compiler = {p.name: file_path(p) for p in build.iterdir() if p.is_file()}
+    for p in build.iterdir():
+        if p.is_file(): packed(run/'compiler'/(p.name+'.gz'), p.read_bytes())
+    configuration_delta = {}
+    if getattr(args,'compare_stock',None):
+        from kernel_comparison import configuration_delta as compare_configuration
+        configuration_delta = compare_configuration(CANONICAL/'kernel.config',KERNEL_BUILD/'.config')
+    packed(run/'identity.json.gz', json.dumps(dict(source_key=key, input=identities, compiler=compiler,
+        kernel_build=str(KERNEL_BUILD) if KERNEL_BUILD else None,
+        native_set=str(NATIVE_SET) if NATIVE_SET else None,
+        native_registry=str(NATIVE_REGISTRY) if NATIVE_REGISTRY else None,
+        native_preparation_set=str(NATIVE_PREPARATION_SET) if NATIVE_PREPARATION_SET else None,
+        preserve_source_bodies=PRESERVE_SOURCE_BODIES,
+        preparation_linker_map=str(PREPARATION_LINKER_MAP)if PREPARATION_LINKER_MAP else None,
+        llvm=subprocess.check_output(['llc-18', '--version'], text=True), git=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+        measurement_protocol=dict(verifier_log_level=2,section_layout='ordinary BPF sections'),
+        verifier_scope=getattr(args, 'verifier_scope', []),
+        compiler_snapshot=str(snapshot) if snapshot else None,
+        stock_baseline=str(args.compare_stock) if getattr(args,'compare_stock',None) else None,
+        kernel_configuration_delta=configuration_delta,
+        bpf_cpu=codegen_flags()[1].split("=",1)[1],
+        lowering_stages=stages(build,None,None))).encode())
+    # Inventory before compiler-generated binding/dispatch helpers: denominator.
+    rc, text = inventory_table(build, CANONICAL/'linked-ir.bc', build/'original',
+                              run/'inventory.gz', 'image/original-inventory')
+    if rc: raise RuntimeError(text)
+    original = list(csv.DictReader((build/'original/functions-0.tsv').open(), delimiter='\t'))
+    if getattr(args,'prepared_snapshot',None):
+        from tools.eval.whole_image.function_selection import restore_prepared
+        prepared=restore_prepared(sys.modules[__name__],build,run,args.prepared_snapshot.resolve())
+    elif reuse_snapshot:
+        from single_pass_benchmark import restore_prepared
+        prepared = restore_prepared(build, run, snapshot)
+    else:
+        rc, text = invoke(['python3', ROOT/'tools/aot/prepare_batch.py',
+            '--out', build/'assembly-catalog.json'], run/'assembly-catalog.gz')
+        if rc: raise RuntimeError(text)
+        assembly_source = prepare_native_set(build, run, CANONICAL/'linked-ir.bc',catalog=PRESERVE_SOURCE_BODIES)
+        # The persistent vmlinux differs from the canonical build. Read the
+        # original ELF from its archive or the byte-identical canonical boot
+        # payload, and stream it to LLVM without writing another image.
+        sys.path.insert(0, str(ROOT/'experiments/p-asm-files'))
+        from image_input import read_original_elf
+        original_image = read_original_elf(ROOT/'results/p-asm-files-20261007.tar.gz',
+                                           'p-asm-files-20261007/image.elf', CANONICAL/'image.bzImage')
+        assembly_env = dict(environment(), EBPFOS_ASM_FILES_CATALOG=str(build/'assembly-catalog.json'),
+            EBPFOS_ASM_FILES_IMAGE='-',
+            EBPFOS_ASM_FILES_REPORT=str(build/'assembly-report.json'))
+        rc, text = cached_command('image/assembly',['opt-18', '-load-pass-plugin='+str(build/'kop-bindings.so'),
+            '-load-pass-plugin='+str(build/'asm-files.so'),
+            '-passes='+assembly_passes(), assembly_source, '-o', build/'assembly.bc'],
+            run/'assembly-files.gz', {'image':assembly_source,'catalog':build/'assembly-catalog.json'},
+            {'unit':build/'assembly.bc','report':build/'assembly-report.json'},
+            assembly_env, input_bytes=original_image)
+        packed(run/'assembly-inputs.json.gz', json.dumps(dict(
+            original_elf_input=('results/p-asm-files-20261007.tar.gz' if
+                (ROOT/'results/p-asm-files-20261007.tar.gz').is_file() else str(CANONICAL/'image.bzImage')),
+            catalog=str(build/'assembly-catalog.json'))).encode())
+        del original_image
+        if rc: raise RuntimeError('whole-image file assembly: '+text[-2000:])
+        packed(run/'assembly-report.json.gz', (build/'assembly-report.json').read_bytes())
+        # Preserve source indirect calls after assembly lifting.
+        call_source = prepare_scope_source(args, build, run, build/'assembly.bc')
+        prepared = prepare_native_boundaries(build, run, source=call_source, catalog=PRESERVE_SOURCE_BODIES,
+                                         preserve_source_bodies=PRESERVE_SOURCE_BODIES)
+
+        argv = [build/'units','--input',prepared,'--out',build/'prepared','--prepare']
+        if PRESERVE_SOURCE_BODIES:argv+=['--preserve-source-bodies']
+        if linker_map is not None: argv += ['--linker-map',linker_map]
+        rc,text = invoke(argv,run/'prepare.gz')
+        pass
+        if rc: raise RuntimeError(text)
+        prepared = build/'prepared/linked.bc'
+    if reuse_snapshot or getattr(args, 'prepared_snapshot', None):
+        prepared = prepare_scope_source(args, build, run, prepared)
+    prepared = prepare_scope_arguments(args, build, run, prepared)
+    rc, text = inventory_table(build, prepared, build/'inventory',
+                              run/'prepared-inventory.gz', 'image/prepared-inventory')
+    if rc: raise RuntimeError(text)
+    inventory = list(csv.DictReader((build/'inventory/functions-0.tsv').open(), delimiter='\t'))
+    if getattr(args,'functions_file',None):
+        from tools.eval.whole_image.function_selection import select
+        requested=args.functions_file.read_text().split()
+        original,inventory=select(original,inventory,requested)
+        args.limit=len(inventory) # Diagnostic reporting; never a full-image headline.
+        packed(run/'selection.json.gz',json.dumps(dict(requested=requested,
+            roots=[r['function']for r in original],compiled_closure=[r['function']for r in inventory])).encode())
+    elif args.limit: inventory = inventory[:args.limit]
+    packed(run/'functions.tsv.gz', (build/'inventory/functions-0.tsv').read_bytes())
+    packed(run/'prepared-image.json.gz', json.dumps(dict(
+        path=str(prepared.resolve()),
+        bytes=prepared.stat().st_size)).encode())
+    rows = compile_all(build, run, prepared, inventory, args.jobs, args.limit)
+    return finish_run(args, run, build, prepared, original, inventory, rows, key)
+
+
+def record_scope_inputs(build, run, rows):
+    from componentizer.scope.prepare import record_context
+    def scope_command(label, argv):
+        rc, output = invoke(argv, run/'scope'/(label+'.gz'))
+        if rc: raise RuntimeError('verifier scope D: '+output[-2000:])
+        return output
+    if not (build/'scope-arguments').is_file():
+        scope_command('build-scope-arguments', ['python3', str(ROOT / 'tools/compiler.py'), 'scope', 'build', build/'scope-arguments'])
+    packed(run/'compiler/scope-arguments.gz', (build/'scope-arguments').read_bytes())
+    packed(run/'scope/arguments-compiler.json.gz', json.dumps(dict(
+        tool='scope-arguments', path=file_path(build/'scope-arguments'))).encode())
+    records = record_context(build, run, image_btf(), rows, scope_command)
+    packed_rows(run/'scope/context-records.jsonl.gz', records)
+    for index, row in rows.items():
+        packed(run/'rows'/f'{index}.json.gz', json.dumps(row).encode())
+
+
+def finish_run(args, run, build, prepared, original, inventory, rows, key):
+    from tools.eval.whole_image.scope_results import recover_context, recover_authority
+    # A load retry retains the exact image and emitted units. Compilation
+    # invalidates this observation before changing any of those units.
+    if not (getattr(args, 'resume', None) and recover_context(run, rows)):
+        record_scope_inputs(build, run, rows)
+    from compiled_calls import retain
+    inventory = retain(sys.modules[__name__], build, run, inventory, rows)
+    pass
+    # Compilation has joined every worker. Publish its own feedback before
+    # source-authority generation and load preparation/KVM can delay it.
+    from retention import bundle_raw
+    bundle_raw(run/'compile')
+    # Only WK analyzes the prepared image for its own L1 load. The compiler
+    # emits destination authority, not nonnull/value/lifetime assumptions.
+    # Frozen older snapshots have no field-tool and retain their measured
+    # interface; a new source build supplies both tool and loading adapter.
+    if KERNEL_BUILD and (build/'field-tool').is_file():
+        recovered = getattr(args, 'resume', None) and recover_authority(run, rows)
+        if not (run/'field-authority.tsv.gz').is_file():
+            from field_metadata import generate as generate_field_metadata
+            generate_field_metadata(sys.modules[__name__],build,run,prepared)
+        if not recovered:
+            from terminal_authority import supplement as supplement_terminal_authority
+            supplement_terminal_authority(sys.modules[__name__],build,run,rows.values(),jobs=args.jobs)
+    load_jobs = args.load_jobs or args.jobs
+    print(f'load preparation workers {load_jobs}; compiler/KVM workers {args.jobs}', flush=True)
+    targets=None
+    if getattr(args,'functions_file',None):
+        names={row['function']for row in original}
+        targets={index for index,row in rows.items()if row['function']in names}
+        packed(run/'diagnostic-load-scope.json.gz',json.dumps(dict(root_entries=len(targets),
+            real_compiled_bodies=len(rows),scope='load selected root programs with their real retained callees; auxiliary standalone entries unmeasured')).encode())
+    assemble_all(build, run, prepared, inventory, rows, load_jobs,indices=targets)
+    indices = [i for i,r in rows.items() if r['verification'] == 'ready'and(targets is None or i in targets)]
+    print(f'compiled {sum(r["compiled"] for r in rows.values())}; stock-load candidates {len(indices)}', flush=True)
+    pass
+    verify_all(build, run, indices, rows, args.jobs, args.batch_size,
+               guest_jobs=getattr(args, 'guest_jobs', None))
+    bundle_raw(run/'link')
+    original_names = {r['function'] for r in original}
+    final = [r for r in rows.values() if r['function'] in original_names]
+    packed_rows(run/'per-function.jsonl.gz', sorted(final, key=lambda r:r['id']))
+    # The sequential frozen replay reloads run while retaining imported
+    # report helpers. Refresh reporting after every worker has joined.
+    import importlib
+    publish = importlib.reload(importlib.import_module('report')).publish
+    auxiliary = [r for r in rows.values() if r['function'] not in original_names]
+    publish(run, final, inventory, args.limit, auxiliary)
+    if getattr(args,'compare_stock',None):
+        from kernel_comparison import publish as publish_comparison
+        publish_comparison(args.compare_stock.resolve(), run, sys.modules[__name__])
+    if not args.limit and (args.watch or args.publish): publish_status(run)
+    pass
+    print(f'complete {run}', flush=True)
+
+    return key
+
+
+def recover_preparation(run, row, raw=None):
+    """Reuse a completed object or a saved preparation failure, never a stub."""
+    if raw is None:
+        from retention import RawDirectory
+        with RawDirectory(run/'link') as saved:
+            return recover_preparation(run, row, saved)
+    index = row['id']; obj = run/'load-objects'/f'{index}.o.gz'
+    if obj.exists():
+        try:
+            with gzip.open(obj,'rb') as stream:
+                while stream.read(1 << 20): pass
+        except (OSError, EOFError):
+            # A process stopped while packing can leave an incomplete object.
+            obj.replace(obj.with_name(obj.name+'.incomplete'))
+        else:
+            row['verification'] = 'ready'
+            return True
+    for stage in ['compiled-dependencies','source','driver',*[s[0] for s in stages(None,None,None)],'codegen']:
+        data = raw.read(f'{index}/{stage}.gz')
+        if data is None: continue
+        try:
+            with gzip.open(io.BytesIO(data),'rt') as stream:
+                command = json.loads(stream.readline()); text = stream.read()
+        except (OSError, EOFError, ValueError): continue
+        if command['rc'] in {-9, 124}:
+            # A stopped host compiler did not decide whether the function
+            # can link. Retain that attempt and let the compiler try again.
+            archive = run/'preparation-retries'/str(time.time_ns())/str(index)
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            current = run/'link'/str(index)
+            if current.is_dir():
+                shutil.move(str(current), str(archive))
+            else:
+                archive.mkdir()
+                (archive/(stage+'.gz')).write_bytes(data)
+            return False
+        if command['rc']:
+            row.update(verification='link_failure',
+                verifier_class='component_link' if stage in {'compiled-dependencies','source','driver'} else 'linked_'+stage,
+                verifier_message=message(text))
+            return True
+    return False
+
+
+def recover_preparations(run, rows):
+    from retention import RawDirectory
+    with RawDirectory(run/'link') as raw:
+        return sum(recover_preparation(run,row,raw) for row in rows if row['compiled'])
+
+
+def resume_loads(args):
+    """Recover a completed compilation phase after a batch-driver repair."""
+    global FROZEN_STAGES
+    run = args.resume.resolve()
+    build = ROOT/'.build/wk-whole-kernel'/run.name.removeprefix('wk-')
+    with gzip.open(run/'identity.json.gz', 'rt') as stream: identity = json.load(stream)
+    configure_image(args, identity)
+    from runtime.link.pipeline import recorded_stages, discard_changed_preparations
+    FROZEN_STAGES = recorded_stages(run,identity)
+    changed = discard_changed_preparations(run,FROZEN_STAGES)
+    identity['lowering_stages'] = FROZEN_STAGES
+    if changed:
+        identity.setdefault('batch_repairs',[]).append(dict(stage='load preparation',
+            reason='retry preparations whose pass list differed from the saved compiler units',retry_ids=changed))
+    packed(run/'identity.json.gz',json.dumps(identity).encode())
+    with gzip.open(run/'functions.tsv.gz', 'rt') as stream:
+        inventory = list(csv.DictReader(stream, delimiter='\t'))
+    original = list(csv.DictReader((build/'original/functions-0.tsv').open(), delimiter='\t'))
+    if getattr(args,'functions_file',None):
+        selection=json.loads(gzip.decompress((run/'selection.json.gz').read_bytes()))
+        names=set(args.functions_file.read_text().split())
+        if names!=set(selection['requested']):raise ValueError('resumed diagnostic changed its selected roots')
+        original=[row for row in original if row['function']in names]
+        members=set(selection['compiled_closure'])
+        inventory=[row for row in inventory if row['function']in members]
+        args.limit=len(inventory)
+    rows = {}
+    for record in inventory[:args.limit or None]:
+        index = int(record['id'])
+        with gzip.open(run/'rows'/f'{index}.json.gz', 'rt') as stream: rows[index] = json.load(stream)
+        rows[index].update(admitted=False, verification='pending')
+
+    old_driver = (build/'driver').read_bytes()
+    if (run/'compiled-calls.tsv.gz').is_file() and file_path(build/'driver') == identity['compiler']['driver']:
+        # A reporting failure after the complete compile join needs no fresh
+        # driver or compiler. Restore the offline cache lease and clock too.
+        reused = recover_preparations(run,rows.values())
+        print(f'resume {run}; frozen compiler/driver retained; reuse {reused} completed preparations', flush=True)
+        return finish_run(args, run, build, build/'prepared/linked.bc', original, inventory, rows, identity['source_key'])
+    with gzip.open(run/'build/driver.gz', 'rt') as stream: argv = json.loads(stream.readline())['argv']
+    rc, text = invoke(argv, run/'build/driver-resume.gz')
+    if rc: raise RuntimeError('measurement driver rebuild: '+text)
+    if file_path(build/'driver') == identity['compiler']['driver']:
+        reused = recover_preparations(run,rows.values())
+        print(f'resume {run}; unchanged measurement driver; reuse {reused} completed preparations',flush=True)
+        return finish_run(args, run, build, build/'prepared/linked.bc', original, inventory, rows, identity['source_key'])
+    # Changed measurement drivers require new objects. Keep the old evidence;
+    # Linux compiler plugins and compiled units remain this run's inputs.
+    partial = run/('interrupted-load-preparation-'+datetime.now(timezone.utc).strftime('%H%M%S'))
+    partial.mkdir()
+    for name in ['link', 'link.zip', 'load-objects']:
+        if (run/name).exists(): (run/name).rename(partial/name)
+    packed(partial/'driver.gz', old_driver)
+    packed(run/'compiler/driver.gz', (build/'driver').read_bytes())
+    repair_reason = 'rebuild measurement driver from current sources'
+    repair = run/'measurement-driver-repair.json.gz'
+    if repair.exists():
+        with gzip.open(repair, 'rt') as stream: repair_reason = json.load(stream)['reason']
+    identity.setdefault('batch_repairs', []).append(dict(
+        stage='load preparation', reason=repair_reason,
+        old_driver=identity['compiler']['driver'], new_driver=file_path(build/'driver'),
+        git=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), raw=str(partial.relative_to(ROOT))))
+    identity['compiler']['driver'] = file_path(build/'driver')
+    identity.setdefault('measurement_protocol',dict(verifier_log_level=1))['section_layout'] = 'ordinary BPF sections'
+    packed(run/'identity.json.gz', json.dumps(identity).encode())
+    print(f'resume {run}; completed compiler rows {len(rows)}', flush=True)
+    return finish_run(args, run, build, build/'prepared/linked.bc', original, inventory, rows, identity['source_key'])
+
+
+def recover_saved_load_archives(run, rows, recovered):
+    """Keep complete saved cache/guest triplets without issuing new loads."""
+    from retention import load_records
+    eligible = {index for index,row in rows.items() if row['verification'] == 'ready'}
+    for number, archive in enumerate(sorted(run.glob('interrupted-kvm-*/*.tar.gz'))):
+        complete = set(); incomplete = False
+        try:
+            for index, contents in load_records(archive):
+                if not {'json','verifier','libbpf'} <= contents.keys():
+                    incomplete = True; continue
+                try: json.loads(contents['json'])
+                except ValueError: incomplete = True; continue
+                if index in eligible: complete.add(index)
+                else: incomplete = True
+        except (OSError, EOFError, tarfile.TarError):
+            continue
+        selected = complete - recovered
+        if not selected: continue
+        destination = run/'kvm'/f'saved-{number}.tar.gz'
+        if not incomplete and not (complete & recovered):
+            # Immutable compressed bytes already live on this filesystem.
+            # Preserve the raw archive without another large disk allocation.
+            os.link(archive, destination)
+        else:
+            with tarfile.open(destination,'w:gz',compresslevel=1) as output:
+                for index, contents in load_records(archive):
+                    if index not in selected: continue
+                    for kind in ['json','verifier','libbpf']:
+                        data=contents[kind];member=tarfile.TarInfo(f'{index}.{kind}');member.size=len(data)
+                        output.addfile(member,io.BytesIO(data))
+        for index, contents in load_records(destination):
+            if index not in selected: continue
+            apply_verdict(rows[index],json.loads(contents['json']),
+                          contents['verifier'].decode(errors='replace'),
+                          contents['libbpf'].decode(errors='replace'))
+            recovered.add(index)
+
+
+def resume_verification(args):
+    """Recover complete KVM records and retry only loads missing records."""
+    global FROZEN_STAGES
+    run = args.resume_verification.resolve()
+    build = ROOT/'.build/wk-whole-kernel'/run.name.removeprefix('wk-')
+    with gzip.open(run/'identity.json.gz', 'rt') as stream: identity = json.load(stream)
+    configure_image(args, identity)
+    from runtime.link.pipeline import recorded_stages
+    FROZEN_STAGES = recorded_stages(run, identity)
+    with gzip.open(run/'functions.tsv.gz', 'rt') as stream: inventory = list(csv.DictReader(stream, delimiter='\t'))
+    original = list(csv.DictReader((build/'original/functions-0.tsv').open(), delimiter='\t'))
+    from retention import RawDirectory, bundle_raw
+    rows = {}
+    with RawDirectory(run/'link') as saved_preparations:
+        for record in inventory[:args.limit or None]:
+            index = int(record['id'])
+            with gzip.open(run/'rows'/f'{index}.json.gz', 'rt') as stream: row = json.load(stream)
+            row['verification'] = 'not_compiled' if not row['compiled'] else 'ready'
+            if row['compiled'] and not (run/'load-objects'/f'{index}.o.gz').exists():
+                # The interrupted run completed preparation. Retain its real first
+                # source/driver/lowering failure rather than inventing a load.
+                row['verification'] = 'pending'
+                if not recover_preparation(run,row,saved_preparations): raise RuntimeError(f'no load object or recorded preparation failure for {index}')
+            rows[index] = row
+    partial = run/('interrupted-kvm-'+datetime.now(timezone.utc).strftime('%H%M%S'))
+    (run/'kvm').rename(partial); (run/'kvm').mkdir()
+    # A terminated guest can leave a partial stream in its temporary folder.
+    for folder in build.glob('guest-*'):
+        if (folder/'serial.log').exists(): packed(partial/(folder.name+'.serial.gz'),(folder/'serial.log').read_bytes())
+
+    recovered = set()
+    recover_saved_load_archives(run, rows, recovered)
+    serials = sorted(p for folder in run.glob('interrupted-kvm-*') for p in folder.glob('*.serial.gz'))
+    for number, serial in enumerate(serials):
+        with gzip.open(serial,'rt') as stream: text = stream.read()
+        if 'WK_COMPLETE' not in text or 'WK_RESULTS_END' not in text: continue
+        try:
+            data = decode_results(text, build/'result-codec')
+            with tarfile.open(fileobj=io.BytesIO(data),mode='r:gz') as saved:
+                contents = {m.name.removeprefix('./'):saved.extractfile(m).read() for m in saved if m.isfile()}
+        except (ValueError,tarfile.TarError,EOFError,OSError): continue
+        identifiers = {int(name.removesuffix('.json')) for name in contents
+                       if name.endswith('.json') and name.removesuffix('.json').isdigit()}
+        measured_records = completed_load_records(contents, identifiers-recovered)
+        if not measured_records: continue
+        destination = run/'kvm'/f'recovered-{number}.tar.gz'
+        write_recovered_records(destination, contents, measured_records)
+        for index, measured in measured_records.items():
+            apply_verdict(rows[index],measured,measured.pop('verifier_log'),measured.pop('libbpf_log'))
+            recovered.add(index)
+    remaining = [i for i,r in rows.items() if r['verification']=='ready' and i not in recovered]
+    print(f'recovered {len(recovered)} real KVM records; retry {len(remaining)} loads missing records',flush=True)
+    verify_all(build,run,remaining,rows,args.jobs,args.batch_size,
+               guest_jobs=getattr(args, 'guest_jobs', None))
+    bundle_raw(run/'link')
+    original_names = {o['function'] for o in original}
+    final = [r for r in rows.values() if r['function'] in original_names]
+    auxiliary = [r for r in rows.values() if r['function'] not in original_names]
+    from report import publish
+    publish(run,final,inventory,args.limit,auxiliary)
+    if not args.limit and (args.watch or args.publish): publish_status(run)
+    print(f'complete {run}',flush=True)
+    return identity['source_key']
+
+
+def resume_report(args):
+    """Finish saved KVM work without rebuilding inputs or issuing new loads."""
+    run = args.resume_report.resolve()
+    with gzip.open(run/'identity.json.gz', 'rt') as stream: identity = json.load(stream)
+    with gzip.open(run/'functions.tsv.gz', 'rt') as stream:
+        inventory = list(csv.DictReader(stream, delimiter='\t'))
+    with gzip.open(run/'per-function.jsonl.gz', 'rt') as stream:
+        rows = [json.loads(line) for line in stream]
+    if getattr(args,'functions_file',None):
+        selection=json.loads(gzip.decompress((run/'selection.json.gz').read_bytes()))
+        names=set(args.functions_file.read_text().split())
+        if names!=set(selection['requested']) or names!={r['function']for r in rows}:
+            raise ValueError('saved diagnostic report changed its selected roots')
+        members=set(selection['compiled_closure'])
+        inventory=[r for r in inventory if r['function']in members]
+        args.limit=len(inventory)
+    from report import publish
+    publish(run, rows, inventory, args.limit)
+    if not args.limit and (args.watch or args.publish): publish_status(run)
+    print(f'completed saved-log report {run}; no new compiler or KVM calls', flush=True)
+    return identity['source_key']
+
+
+def resume_compilation(args):
+    """Finish an interrupted compile with its retained compiler and real rows."""
+    global FROZEN_STAGES
+    run = args.resume_compilation.resolve()
+    from tools.eval.whole_image.scope_results import invalidate_context
+    invalidate_context(run)
+    previous_failure = run/'batch-failure.json.gz'
+    if previous_failure.exists():
+        previous_failure.rename(run/f'compilation-recovery-failure-{time.time_ns()}.json.gz')
+    build = ROOT/'.build/wk-whole-kernel'/run.name.removeprefix('wk-')
+    with gzip.open(run/'identity.json.gz', 'rt') as stream:
+        identity = json.load(stream)
+    with gzip.open(run/'prepared-image.json.gz', 'rt') as stream:
+        prepared_record = json.load(stream)
+    configure_image(args, identity)
+    args.verifier_scope = identity.get('verifier_scope', [])
+    from componentizer.scope.prepare import validate_options
+    validate_options(args)
+    from single_pass_benchmark import restore
+    FROZEN_STAGES = restore(build, run, {})
+    prepared = Path(prepared_record['path'])
+    with gzip.open(run/'functions.tsv.gz', 'rt') as stream:
+        inventory = list(csv.DictReader(stream, delimiter='\t'))
+    original = list(csv.DictReader((build/'original/functions-0.tsv').open(), delimiter='\t'))
+    from tools.eval.whole_image.durable_inputs import completed_rows
+    completed, lost = completed_rows(run)
+    packed(run/'compilation-recovery.json.gz', json.dumps(dict(
+        completed_rows=len(completed), lost_output_rows=lost, compiler_source_key=identity['source_key'],
+        protocol='retain the compiler, prepared input and completed rows; compile missing rows')).encode())
+    print(f'resume compilation {run}; retain {len(completed)} completed rows', flush=True)
+    rows = compile_all(build, run, prepared, inventory, args.jobs, args.limit, completed)
+    return finish_run(args, run, build, prepared, original, inventory, rows, identity['source_key'])

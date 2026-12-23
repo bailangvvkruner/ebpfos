@@ -1,0 +1,21 @@
+recipe_id	mc_opcode	abi_asm	instruction_hex	native_hex	proof	kfunc_name	kfunc_abi	source_requirement	host_guard
+PAUSE	PAUSE	pause	f390	f39031c0	return_zero	bpf_ebpfos_kop_compiler_barrier	void()	bind_recipe_abi	true
+PUSHF64	PUSHF64	pushfq	9c	9c58	typed_effect	bpf_ebpfos_kop_pushf64	u64()	modeled_stack_push	true
+CLI	CLI	cli	fa	9c58488907fa	typed_effect	bpf_ebpfos_kop_cli_save	void(unsigned long*)	matched_irq_save_restore_region	true
+POPF64	POPF64	popfq	9d	488b07509d	typed_effect	bpf_ebpfos_kop_popf64_restore	void(unsigned long*)	same_verified_irq_token	true
+STI	STI	sti	fb	fbb800000000	typed_effect	bpf_ebpfos_kop_sti_restore	void(unsigned long*)	same_verified_irq_token_and_initial_IF_enabled	true
+MOV64rc	MOV64rc	mov %cr3, %rax	0f20d8	0f20d8	typed_effect	bpf_ebpfos_kop_read_cr3	u64()	bind_recipe_abi	true
+READ_CR0	MOV64rc	mov %cr0, %rax	0f20c0	0f20c0	typed_effect	bpf_ebpfos_kop_read_cr0	u64()	bind_recipe_abi	true
+READ_CR2	MOV64rc	mov %cr2, %rax	0f20d0	0f20d0	typed_effect	bpf_ebpfos_kop_read_cr2	u64()	bind_recipe_abi	true
+READ_CR4	MOV64rc	mov %cr4, %rax	0f20e0	0f20e0	typed_effect	bpf_ebpfos_kop_read_cr4	u64()	bind_recipe_abi	true
+RELOAD_CR3	MOV64cr	mov %rax, %cr3	0f22d8	0f20d80f22d831c0	typed_effect	bpf_ebpfos_kop_reload_cr3	u64()	adjacent_CR3_read_value_only	true
+RDTSC	RDTSC	rdtsc	0f31	0f3148c1e2204809d0	typed_effect	bpf_ebpfos_kop_rdtsc	u64()	bind_recipe_abi	true
+RDTSCP	RDTSCP	rdtscp	0f01f9	0f01f9890f48c1e2204809d0	typed_effect	bpf_ebpfos_kop_rdtscp	u64(u32*)	bind_recipe_abi	EBPFOS_KOP_HOST_RDTSCP
+RDSEED64	RDSEED64r	rdseed %rax	480fc7f8	480fc7f80f9207	typed_effect	bpf_ebpfos_kop_rdseed64	u64(u8*)	bind_recipe_abi	EBPFOS_KOP_HOST_RDSEED
+CPUID	CPUID	cpuid	0fa2	5389f889f14989d00fa248c1e3204809d848c1e2204809d14989085b	typed_effect	bpf_ebpfos_kop_cpuid	u64(u32,u32,u64*)	bind_recipe_abi	true
+CLFLUSH	CLFLUSH	clflush (%rdi)	0fae3f	0fae3f31c0	typed_effect	bpf_ebpfos_kop_clflush	u64(u8*)	bind_recipe_abi	EBPFOS_KOP_HOST_CLFLUSH
+CLFLUSHOPT	CLFLUSHOPT	clflushopt (%rdi)	660fae3f	660fae3f31c0	typed_effect	bpf_ebpfos_kop_clflushopt	u64(u8*)	bind_recipe_abi	boot_cpu_has(X86_FEATURE_CLFLUSHOPT)
+CLWB	CLWB	clwb (%rdi)	660fae37	660fae3731c0	typed_effect	bpf_ebpfos_kop_clwb	u64(u8*)	bind_recipe_abi	boot_cpu_has(X86_FEATURE_CLWB)
+INVLPG	INVLPG	invlpg (%rdi)	0f013f	0f013f31c0	typed_effect	bpf_ebpfos_kop_invlpg	u64(u64)	address_scalar_preserved	true
+PREFETCHT0	PREFETCHT0	prefetcht0 (%rdi)	0f180f	0f180f31c0	typed_effect	bpf_ebpfos_kop_prefetcht0	u64(u8*)	bind_recipe_abi	true
+PREFETCHW	PREFETCHW	prefetchw (%rdi)	0f0d0f	0f0d0f31c0	typed_effect	bpf_ebpfos_kop_prefetchw	u64(u8*)	bind_recipe_abi	boot_cpu_has(X86_FEATURE_3DNOWPREFETCH)

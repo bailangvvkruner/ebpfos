@@ -1,0 +1,64 @@
+"""Renamed C statics bind to and read the real native allocation."""
+from functools import partial
+from tools.common import run_logged
+import sys
+from tools import toolchain
+import argparse
+import csv
+import gzip
+import io
+import json
+import os
+from pathlib import Path
+
+import pytest
+from tests.toolchain import ROOT, libbpf
+from tools.kvm_guest import guest
+
+
+@pytest.mark.guest
+def test_function_static(guest_arguments):
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ['work', 'out', 'image', 'vmlinux', 'source', 'codegen']:
+        parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--symbol', required=True)
+    parser.add_argument('--reader', type=Path)
+    parser.add_argument('--extent', type=int, default=32)
+    args = parser.parse_args(guest_arguments)
+    work, out = args.work.resolve(), args.out.resolve()
+    work.mkdir(parents=True, exist_ok=True);out.mkdir(parents=True, exist_ok=True)
+    here = Path(__file__).resolve().parent
+    commands = []
+
+    run = partial(run_logged, commands=commands, record=out / 'commands.json', newline='\n')
+
+    # The selected object retains the real C source debug declaration.
+    # No source initializer is installed in program-private map storage.
+    run(['llvm-extract-18', '--glob=' + args.symbol, args.source.resolve(), '-o', work / 'selected.bc'], out / ('select' + '.log.gz'), label='select')
+    flags = ['clang-18', '-O2', '-g', '-gdwarf-5', '-fshort-wchar']
+    run([*flags, '-DPOOL_SIZE=' + str(args.extent), '-emit-llvm', '-c', args.reader.resolve() if args.reader else here / 'function_static_reader.c', '-o', work / 'reader.bc'], out / ('reader' + '.log.gz'), label='reader')
+    fixture = toolchain.path('test-native_set-test_function_static_input')
+    run([fixture, work / 'selected.bc', work / 'reader.bc', args.symbol, work / 'source.bc'], out / ('rename' + '.log.gz'), label='rename')
+    storage = toolchain.path('test-native_set-kernel_global_storage_pass-plugin')
+    result = json.loads(run(['opt-18', '-load-pass-plugin=' + str(storage), '-passes=ebpfos-native-kernel-globals,verify', work / 'source.bc', '-o', work / 'bound.bc'], out / ('production-storage' + '.log.gz'), env={**os.environ, 'EBPFOS_NATIVE_IMAGE': str(args.vmlinux.resolve()), 'EBPFOS_TYPE_BTF': str(args.vmlinux.resolve())}, label='production-storage').stdout)
+    bound = [row for row in result['bindings'] if row['status'] == 'typed kernel symbol']
+    assert len(bound) == 1 and bound[0]['symbol'] == args.symbol
+    assert bound[0]['source_symbol'] == 'source_local_table'
+    run([*flags, '-c', work / 'source.bc', '-o', work / 'oracle.o'], out / ('oracle' + '.log.gz'), label='oracle')
+    run([*flags, '-I/usr/include/x86_64-linux-gnu', '-I' + str(ROOT / 'kernel/tools/lib'), '-target', 'bpf', '-emit-llvm', '-c', here / 'function_static_program.c', '-o', work / 'entry.bc'], out / ('entry' + '.log.gz'), label='entry')
+    run(['llvm-link-18', work / 'bound.bc', work / 'entry.bc', '-o', work / 'linked.bc'], out / ('link' + '.log.gz'), label='link')
+    lowering = toolchain.path('test-plan-x86_ir_pass-plugin')
+    run(['opt-18', '-load-pass-plugin=' + str(lowering), '-passes=p-x86-lower,default<O2>,verify', work / 'linked.bc', '-o', work / 'program.bc'], out / ('lower' + '.log.gz'), label='lower')
+    run([args.codegen.resolve(), '-stack-size-section', work / 'program.bc', '-o', work / 'program.o'], out / ('codegen' + '.log.gz'), label='codegen')
+    run(['clang++-18', '-O2', '-static', toolchain.path('guest-tools-componentizer-native_set-function_static_driver.o'), work / 'oracle.o', libbpf(), '-lelf', '-lz', '-lzstd', '-o', work / 'driver'], out / ('driver' + '.log.gz'), label='driver')
+    guest(work / 'guest', out, args.image.resolve(), {'driver': work / 'driver', 'program.o': work / 'program.o'},
+        '/driver /program.o /output > /output/results.csv 2> /output/stderr\necho $? >/output/rc\n',
+        'function-static', memory_mib=1024, timeout_seconds=180)
+    raw = out / 'function-static'
+    assert gzip.decompress((raw / 'rc.gz').read_bytes()).strip() == b'0'
+    rows = list(csv.DictReader(io.StringIO(gzip.decompress((raw / 'results.csv.gz').read_bytes()).decode())))
+    assert len(rows) == 1 and rows[0]['comparisons'] == '4096' and rows[0]['errors'] == '0'
+    log = gzip.decompress((raw / 'static.verifier.gz').read_bytes()).decode()
+    assert log.count('Validating local_static_read()') == 1
+    assert "('local_static_read') is safe for any args that match its prototype" in log
+    assert 'relies on verifier option' not in log

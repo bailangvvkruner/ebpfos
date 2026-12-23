@@ -1,0 +1,33 @@
+/.build/
+/results/
+__pycache__/
+.pytest_cache/
+*.o
+*.a
+*.so
+*.aux
+*.log
+*.out
+*.pdf
+# split transport parts stay in the raw tree, not git history (coordinator 2026-11-28)
+*.part-[0-9]*
+*.part[0-9]*
+
+# Local operator record retained outside the published source tree.
+/docs/user-instruction.md
+
+# Local coordination and historical management records.
+/CONTRIBUTING.md
+/coordination.md
+/docs/coordination-archive.md
+/docs/coordinator-todo.md
+/docs/questions-for-author.md
+/docs/history/server-manager-decisions/
+
+# Python distribution build products.
+/build/
+/ebpfos.egg-info/
+/.venv/
+
+# Private companion repositories kept outside the public checkout.
+/references/academic-writing-skills/

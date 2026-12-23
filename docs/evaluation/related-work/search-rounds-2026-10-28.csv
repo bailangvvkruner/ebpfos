@@ -1,0 +1,83 @@
+round,query,method,outcome,added_ids
+1,dynamic software updating Ginseng Kitsune Rubah Proteus UpStare POLUS Mvedsua,broad web discovery; primary-source follow-up,Seed screening; separate searches for each named work,see work CSV round 1
+1,mechanized dynamic software updating Coq,broad web discovery; citation following,Proof leads followed in round 2,
+1,2025 2026 agent driven operating system kernel evolution self modifying,broad web discovery; author/arXiv follow-up,Agent OS and self-evolution works; claims bounded by primary reading,osfoundry;autodriver;mako;agentkernel;aios;dgm
+2,"""UpgradeJ: Incremental Typechecking for Class Upgrades""",exact-title search; author manuscript,Class/object version selection and incremental type safety,upgradej
+2,Synthetix SOSP 1995 Pu optimistic incremental specialization streamlining commercial operating system,title resolution; primary manuscript,Per-process/file specialization with guards; constrained concurrent retirement,synthetix
+2,"""Morpheus"" ""Domain Specific Run Time Optimization"" ASPLOS 2022",title resolution; primary manuscript and artifact,Live eBPF/DPDK optimization; domain-specific runtime machinery,morpheus
+2,"""Live-SWE-agent"" authors",metadata check; primary arXiv record,Corrected authors; self-evolving scaffold rather than host-kernel replacement,live-swe
+2,"""Efficient Scheduler Live Update for Linux Kernel with Modularization"" authors",metadata and citations; primary project README,Resolved Plugsched record; Enoki citation lead,enoki
+3,"""dynamic software updating"" ""mechanized"" ""concurrent""",adversarial web search; primary-source follow-up,Contextual-effect proof and workflow citation leads,contextproof;essential-safety
+3,"""kernel"" ""update"" ""per-object"" verification",adversarial web search; primary-source follow-up,Existing kernel/driver update leads,driver-live-update
+3,"""kernel"" ""unmodified"" ""live update"" static verification",adversarial web search; primary-source follow-up,Retcon and shadow-driver primary sources,retcon;driver-live-update
+3,"""spatiotemporal"" consistency ""Cordis""",adversarial web search; primary-source follow-up,Same Cordis preprint; secondary summaries excluded,
+3,"""2026"" ""kernel"" ""live update"" verification",adversarial web search; primary-source follow-up,LUO and known current-kernel records; no distinct closer mechanism,
+3,"""2025"" ""kernel"" ""live update"" verification",adversarial web search; primary-source follow-up,LUO documentation and presentation leads,
+3,"""kernel"" ""per-process"" ""shared"" versions verification",adversarial web search; primary-source follow-up,Known kernel-view and unrelated integrity-monitoring leads,
+3,"""agent"" ""operating system"" evolution verification 2026",adversarial web search; primary-source follow-up,New AaOS abstract screened; agent-layer systems distinguished from host updates,aaos
+3,"""Formalizing Soundness of Contextual Effects"" pdf",adversarial web search; primary-source follow-up,Read primary paper excerpts and Coq scope,contextproof
+3,"""Weisenburger"" ""dynamic software updating"" ICSE 2022 consistency",adversarial web search; primary-source follow-up,Read primary workflow model and semantic-change definition,essential-safety
+4,"""kernel live update"" ""static"" ""concurrent"" verification",conjunction search; title and primary-source follow-up,Known mechanisms or unrelated results; see round 4 assessment,
+4,"""dynamic software updating"" ""unmediated"" OR ""without runtime checks""",conjunction search; title and primary-source follow-up,Known mechanisms or unrelated results; see round 4 assessment,
+4,"""dynamic software updating"" ""per-object"" ""proof""",conjunction search; title and primary-source follow-up,Known mechanisms or unrelated results; see round 4 assessment,
+4,"""kernel"" ""shared memory"" ""multiple versions"" ""verification""",conjunction search; title and primary-source follow-up,Known mechanisms or unrelated results; see round 4 assessment,
+4,"""mechanized"" ""unloading"" ""modules"" verification",conjunction search; title and primary-source follow-up,Known mechanisms or unrelated results; see round 4 assessment,
+4,"""spatiotemporal composability"" ""mechanized""",conjunction search; title and primary-source follow-up,Known mechanisms or unrelated results; see round 4 assessment,
+4,"""kernel evolution"" ""agent"" ""static verification""",conjunction search; title and primary-source follow-up,SYSSPEC primary paper and undated journal lead,sysspec;generative-fs-journal
+4,"""live update"" ""unmodified"" ""refinement""",conjunction search; title and primary-source follow-up,Known mechanisms or unrelated results; see round 4 assessment,
+4,"""Generative File Systems: Specification-Driven Synthesis and Evolution via LLMs""",conjunction search; title and primary-source follow-up,SYSSPEC primary paper and undated journal lead,sysspec;generative-fs-journal
+4,"""Sharpen the Spec, Cut the Code"" SYSSPEC FAST 2026",conjunction search; title and primary-source follow-up,SYSSPEC primary paper and undated journal lead,sysspec;generative-fs-journal
+5,"""live update"" ""link-time"" verification kernel",independent query; primary follow-up,Known mechanisms; secondary leads or unrelated uses; see round 5 assessment,
+5,"""dynamic software updating"" ""shared state"" ""static"" verification",independent query; primary follow-up,New comparator followed,legato
+5,"""version consistency"" ""per-object"" kernel",independent query; primary follow-up,Known mechanisms; secondary leads or unrelated uses; see round 5 assessment,
+5,"""kernel"" ""replacement"" ""original"" ""eBPF"" verification",independent query; primary follow-up,Known mechanisms; secondary leads or unrelated uses; see round 5 assessment,
+5,"""Cordis"" ""shared memory"" verification",independent query; primary follow-up,Known mechanisms; secondary leads or unrelated uses; see round 5 assessment,
+5,"""mechanized"" ""dynamic update"" ""code lifetime""",independent query; primary follow-up,Known mechanisms; secondary leads or unrelated uses; see round 5 assessment,
+5,"""per-cgroup"" ""kernel"" ""live"" ""verification""",independent query; primary follow-up,New comparator followed,kfuse
+5,"""agent-driven"" ""kernel evolution"" verification",independent query; primary follow-up,Known mechanisms; secondary leads or unrelated uses; see round 5 assessment,
+5,"""Legato: An At-Most-Once Analysis with Applications to Dynamic Configuration Updates""",independent query; primary follow-up,New comparator followed,legato
+6,"""kernel live update"" ""mechanized""",independent conjunction query; primary follow-up,Known mechanisms or less direct implementation/attachment proofs; see assessment,
+6,"""scoped"" ""dynamic software updating"" ""shared memory""",independent conjunction query; primary follow-up,Known mechanisms or less direct implementation/attachment proofs; see assessment,
+6,"""eBPF"" ""replacement"" ""refinement""",independent conjunction query; primary follow-up,Known mechanisms or less direct implementation/attachment proofs; see assessment,
+6,"""kernel"" ""per-object versions"" verification",independent conjunction query; primary follow-up,Known mechanisms or less direct implementation/attachment proofs; see assessment,
+6,"""dynamic update"" ""no runtime"" ""static""",independent conjunction query; primary follow-up,New comparator followed,luci
+6,"""version consistency"" ""unmodified"" ""concurrent""",independent conjunction query; primary follow-up,New comparator followed,request-correctness
+6,"""Correctness of request executions in online updates of concurrent programs"" pdf",independent conjunction query; primary follow-up,New comparator followed,request-correctness
+7,"""Luci"" ""scoped"" ""verification"" live update",closest-work and joint-property search,No new comparator or material guarantee; empty/unrelated or agent mediation outside live OS-code evolution,
+7,"""DynAMOS"" ""mechanized"" OR ""static verification""",closest-work and joint-property search,No new comparator or material guarantee; empty/unrelated or agent mediation outside live OS-code evolution,
+7,"""MultiK"" ""live update"" ""proof""",closest-work and joint-property search,No new comparator or material guarantee; empty/unrelated or agent mediation outside live OS-code evolution,
+7,"""Cordis"" ""unmediated"" memory",closest-work and joint-property search,No new comparator or material guarantee; empty/unrelated or agent mediation outside live OS-code evolution,
+7,"""live replacement"" ""link-time"" ""shared memory""",closest-work and joint-property search,No new comparator or material guarantee; empty/unrelated or agent mediation outside live OS-code evolution,
+7,"""kernel"" ""per-process"" ""per-object"" ""mechanized""",closest-work and joint-property search,No new comparator or material guarantee; empty/unrelated or agent mediation outside live OS-code evolution,
+7,"""eBPF"" ""original program"" ""live update"" ""equivalence""",closest-work and joint-property search,No new comparator or material guarantee; empty/unrelated or agent mediation outside live OS-code evolution,
+7,"""kernel evolution"" ""OSFoundry"" ""live"" ""proof""",closest-work and joint-property search,No new comparator or material guarantee; empty/unrelated or agent mediation outside live OS-code evolution,
+8,concurrent dynamic software update static verification scoped versions,broader independent phrasing; primary follow-up,New comparators; reading scope recorded in work CSV,algebraic-dsu;conup
+8,kernel live update formal verification shared memory concurrent versions,broader independent phrasing; primary follow-up,New comparators; reading scope recorded in work CSV,machcsl
+8,per application kernel specialization shared data live update,broader independent phrasing; primary follow-up,New comparators; reading scope recorded in work CSV,shadow-kernels;shard
+8,eBPF verified composition old new semantic equivalence,broader independent phrasing; primary follow-up,New comparators; reading scope recorded in work CSV,heimdall;beepl;kops;verefine;ebpf-isa
+8,dynamic composition mechanized recovery unloading shared memory,broader independent phrasing; primary follow-up,Known mechanisms or less direct composition/agent runtime leads,
+8,agent operating system evolution live update verification 2024 2025 2026 -CUDA -GPU,broader independent phrasing; primary follow-up,Known mechanisms or less direct composition/agent runtime leads,
+8,"""Formalization and Verification of Behavioral Correctness of Dynamic Software Updates""",broader independent phrasing; primary follow-up,New comparators; reading scope recorded in work CSV,algebraic-dsu
+8,"""Efficient Dynamic Updates of Distributed Components Through Version Consistency"" pdf",broader independent phrasing; primary follow-up,New comparators; reading scope recorded in work CSV,conup
+8,"""Formalizing the Linux eBPF Core ISA"" mechanized 2026",broader independent phrasing; primary follow-up,New comparators; reading scope recorded in work CSV,ebpf-isa
+9,"""Heimdall"" ""live update"" ""shared"" eBPF",recent-work follow-up; state-transfer lead,No closer result; known proof foundations or unrelated name collisions,
+9,"""BeePL"" ""dynamic updating"" OR ""live replacement""",recent-work follow-up; state-transfer lead,No closer result; known proof foundations or unrelated name collisions,
+9,"""Kops"" ""scoped"" ""replacement"" verification",recent-work follow-up; state-transfer lead,No closer result; known proof foundations or unrelated name collisions,
+9,"""MachCSL"" ""live update"" OR ""dynamic update""",recent-work follow-up; state-transfer lead,No closer result; known proof foundations or unrelated name collisions,
+9,"""spatiotemporal consistency"" kernel verification",recent-work follow-up; state-transfer lead,No closer result; known proof foundations or unrelated name collisions,
+9,"""scoped live replacement"" verification",recent-work follow-up; state-transfer lead,No closer result; known proof foundations or unrelated name collisions,
+9,"""kernel"" ""link-time"" ""state transfer"" ""verification""",recent-work follow-up; state-transfer lead,MCR versions followed,mcr14;mcr17
+9,"""dynamic software updating"" ""unmodified"" ""mechanized""",recent-work follow-up; state-transfer lead,No closer result; known proof foundations or unrelated name collisions,
+9,"""Mutable Checkpoint-Restart: Automating Live Update for Generic Server Programs""",recent-work follow-up; state-transfer lead,MCR versions followed,mcr14;mcr17
+10,"""automatic components"" ""unmodified"" kernel verification",targeted combination and closest-work follow-up,No new work/guarantee: known mechanisms; plugin implementations without additional static theorem; unrelated results,
+10,"""per-process"" ""link-time"" ""live update""",targeted combination and closest-work follow-up,No new work/guarantee: known mechanisms; plugin implementations without additional static theorem; unrelated results,
+10,"""per-object"" ""static verification"" kernel update",targeted combination and closest-work follow-up,No new work/guarantee: known mechanisms; plugin implementations without additional static theorem; unrelated results,
+10,"""shared memory"" ""live replacement"" mechanized",targeted combination and closest-work follow-up,No new work/guarantee: known mechanisms; plugin implementations without additional static theorem; unrelated results,
+10,"""scope"" ""state migration"" ""Cordis""",targeted combination and closest-work follow-up,No new work/guarantee: known mechanisms; plugin implementations without additional static theorem; unrelated results,
+10,"""Heimdall"" ""scope"" ""concurrency"" eBPF",targeted combination and closest-work follow-up,No new work/guarantee: known mechanisms; plugin implementations without additional static theorem; unrelated results,
+11,"""kernel update"" ""equivalence"" ""cgroup""",alternative combination query; final stopping round,No new relevant comparator/guarantee: known kernel work; general proof/monitoring; offline backporting; agent authorization; GPU uses,
+11,"""dynamic software updating"" ""no runtime checks"" verification",alternative combination query; final stopping round,No new relevant comparator/guarantee: known kernel work; general proof/monitoring; offline backporting; agent authorization; GPU uses,
+11,"""scoped"" ""multi-version"" ""kernel"" proof",alternative combination query; final stopping round,No new relevant comparator/guarantee: known kernel work; general proof/monitoring; offline backporting; agent authorization; GPU uses,
+11,"""link-time"" ""replacement consistency""",alternative combination query; final stopping round,No new relevant comparator/guarantee: known kernel work; general proof/monitoring; offline backporting; agent authorization; GPU uses,
+11,"""live updating"" ""mechanized"" ""shared-memory""",alternative combination query; final stopping round,No new relevant comparator/guarantee: known kernel work; general proof/monitoring; offline backporting; agent authorization; GPU uses,
+11,"""agent"" ""kernel evolution"" ""state transfer"" -CUDA",alternative combination query; final stopping round,No new relevant comparator/guarantee: known kernel work; general proof/monitoring; offline backporting; agent authorization; GPU uses,

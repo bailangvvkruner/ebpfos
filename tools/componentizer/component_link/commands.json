@@ -1,0 +1,17 @@
+{
+  "build-link-units": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-link-units.sh"
+  },
+  "build-native-version": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-native-version.sh"
+  },
+  "build-native-component": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-native-component.sh"
+  }
+}

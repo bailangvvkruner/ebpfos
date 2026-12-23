@@ -1,0 +1,44 @@
+name: Update latest Linux kernel
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-linux-kernel
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve latest upstream Linux release
+        id: linux
+        run: |
+          set -euo pipefail
+          line="$(bash scripts/update-linux-upstream.sh)"
+          tag="${line%% *}"
+          sha="${line#* }"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Latest upstream Linux: $tag ($sha)"
+
+      - name: Point linux-upstream submodule at latest release
+        run: |
+          set -euo pipefail
+          git update-index --add --cacheinfo 160000,"${{ steps.linux.outputs.sha }}",linux-upstream
+          if git diff --cached --quiet; then
+            echo "linux-upstream already at ${{ steps.linux.outputs.tag }}"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "linux-upstream: update to ${{ steps.linux.outputs.tag }}"
+          git push

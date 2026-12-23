@@ -1,0 +1,73 @@
+"""Verify finished scope load objects while their preparation continues.
+
+These are completed partial loads, not a whole-image admission comparison.
+The final scope measurement reuses their exact existing offline verdict keys.
+"""
+import argparse
+import csv
+import gzip
+import json
+from pathlib import Path
+import sys
+import time
+
+CODE=Path(__file__).resolve().parent
+sys.path.insert(0,str(CODE))
+import run as runner
+from scope_load import verify
+from subprograms import configure_names,collect_evidence
+from tools.common import write_csv, json_lines, write_packed, read_packed_json
+
+
+def ready_objects(directory,excluded=(),limit=None,requested=None):
+    selected=[]
+    candidates=([directory/f'{index}.o.gz'for index in requested]if requested is not None else
+        sorted(directory.glob('*.o.gz'),key=lambda path:int(path.name.split('.')[0])))
+    for path in candidates:
+        index=int(path.name.split('.')[0])
+        if index in excluded:continue
+        selected.append(index)
+        if requested is None and limit is not None and len(selected)>=limit:break
+    return selected
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ['raw','work','source','report','build','kernel-build']:p.add_argument('--'+name,type=Path,required=True)
+    p.add_argument('--limit',type=int,default=128)
+    p.add_argument('--guest-jobs',type=int,default=1)
+    p.add_argument('--exclude',type=Path,action='append',default=[],help='Completed earlier ready-object function records')
+    p.add_argument('--selection',type=Path,help='Repeat the exact IDs from completed ready-object function records')
+    a=p.parse_args();raw=a.raw.resolve();work=a.work.resolve();source=a.source.resolve()
+    work.mkdir(parents=True,exist_ok=True);a.report.mkdir(parents=True,exist_ok=True)
+    runner.KERNEL_BUILD=a.kernel_build.resolve()
+    build=a.build.resolve()
+    with gzip.open(source/'function-debug-names.tsv.gz','rt')as stream:
+        configure_names(list(csv.reader(stream,delimiter='\t')))
+    baseline={int(r['id']):r for r in json_lines(source/'compilation-only.jsonl.gz') if r}
+    excluded=set()
+    for path in a.exclude:
+        excluded.update(int(row['id'])for row in json_lines(path))
+    requested=None
+    if a.selection:
+        requested=[int(row['id'])for row in json_lines(a.selection)]
+    selection=ready_objects(raw/'load-objects',excluded,a.limit,requested)
+    rows={i:dict(id=i,function=baseline[i]['function'],compiled=True,verification='ready',admitted=False)for i in selection}
+    destination=raw/'ready-verification'/a.report.name;destination.mkdir(parents=True,exist_ok=True)
+    temporary=destination/'selection.tmp'
+    temporary.write_bytes(gzip.compress(
+        (''.join(json.dumps(dict(id=i,function=baseline[i]['function']))+'\n'for i in selection)).encode(),mtime=0))
+    temporary.replace(destination/'selection.jsonl.gz')
+    print('ready scope objects',len(selection),flush=True)
+    measured=verify(build,raw,selection,rows,work,jobs=a.guest_jobs)
+    collect_evidence(list(rows.values()))
+    fields=['id','function','compiled','verification','admitted','own_body_verdict','verdict_cached']
+    write_csv(a.report/'functions.csv', rows.values(), fields, extrasaction='ignore')
+    summary=dict(programs=len(rows),own_body_admitted=sum(r.get('own_body_verdict')=='admitted'for r in rows.values()),
+        complete_loads=sum(r.get('rc')==0 for r in rows.values()),verification=measured,
+        whole_image_admission_gain_measured=False,recorded_at=time.time())
+    (a.report/'results.csv').write_text('programs,own_body_admitted,complete_loads,reused,fresh_verdicts,whole_image_admission_gain_measured\n'+
+        f"{len(rows)},{summary['own_body_admitted']},{summary['complete_loads']},{measured['reused']},{measured['fresh_verdicts']},False\n")
+    write_packed(destination/'summary.json.gz', summary, parents=False, mtime=0)
+    (destination/'functions.jsonl.gz').write_bytes(gzip.compress((''.join(json.dumps(r)+'\n'for r in rows.values())).encode(),mtime=0))
+    print(json.dumps(summary),flush=True)

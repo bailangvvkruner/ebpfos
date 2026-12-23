@@ -1,0 +1,3 @@
+# REQUIRES: case-tools__componentizer__scope__test_loops
+# RUN: %compiler_case 'tools/componentizer/scope/test_loops.py' | %FileCheck %s
+# CHECK: PASS: tools/componentizer/scope/test_loops.py

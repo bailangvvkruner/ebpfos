@@ -1,0 +1,45 @@
+"""Publish explicit WK paths and rows through the shared Git workflow."""
+import argparse
+import gzip
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+from tools.common import file_lock, write_packed
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tools/eval/whole_image'))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--selection', type=Path)
+    parser.add_argument('--receipt', type=Path)
+    parser.add_argument('--watch', action='store_true', help='flush the shared publication queue')
+    args = parser.parse_args()
+    if args.watch:
+        from publication import main as watch
+        sys.argv = ['publication.py', '--watch']
+        return watch()
+    if not args.selection or not args.receipt:
+        parser.error('--selection and --receipt are required for one verified step')
+    selection = json.loads(gzip.decompress(args.selection.read_bytes()))
+    from publication import index_ready
+    from owned_rows import _publish_reserved
+    with file_lock(ROOT / '.build/wk-whole-kernel/publication-owned.lock'):
+        while True:
+            try:
+                index_ready(ROOT)
+                commit = _publish_reserved(ROOT, selection['paths'], selection['row_edits'], selection['note'],
+                    patch_edits={path: value.encode() for path, value in selection.get('patch_edits', {}).items()},
+                    coalesce_pending=True, pending_whole_files=('experiments/wk-whole-kernel/STATUS.md',))
+                write_packed(args.receipt, dict(commit=commit, pushed=True), parents=False, mtime=None)
+                print(json.dumps(dict(commit=commit, pushed=True)), flush=True)
+                return
+            except RuntimeError:
+                # The existing helper removes stale locks. Fresh Git activity is
+                # retried without staging a different or newly generated report.
+                if not (ROOT / '.git/index.lock').exists():
+                    raise
+                time.sleep(10)

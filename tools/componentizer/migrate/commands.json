@@ -1,0 +1,25 @@
+{
+  "build-static-roots": {"kind":"shell","shell":"sh","source":"build-static-roots.sh"},
+  "build-owned-components": {"kind":"shell","shell":"sh","source":"build-owned-components.sh"},
+  "build-layout-users": {"kind":"shell","shell":"sh","source":"build-layout-users.sh"},
+  "build-link-migration": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-link-migration.sh"
+  },
+  "build-object-fields": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-object-fields.sh"
+  },
+  "build-layout-types": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-layout-types.sh"
+  },
+  "build-layout-fields": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build-layout-fields.sh"
+  }
+}

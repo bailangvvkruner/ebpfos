@@ -1,0 +1,14 @@
+[submodule "kernel"]
+	path = kernel
+	url = https://github.com/eunomia-bpf/ebpfos-linux.git
+	branch = ebpfos/v7.1.8
+	shallow = true
+[submodule "paper"]
+	path = paper
+	url = https://github.com/yunwei37/ebpfos-paper.git
+	branch = main
+[submodule "linux-upstream"]
+	path = linux-upstream
+	url = https://github.com/torvalds/linux.git
+	branch = master
+	shallow = true

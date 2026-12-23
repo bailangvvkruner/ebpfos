@@ -1,0 +1,80 @@
+name: Host tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'runtime/**'
+      - 'tools/**'
+      - 'examples/**'
+      - 'tests/**'
+      - 'verifier/**'
+      - 'kernel'
+      - 'conftest.py'
+      - 'pytest.ini'
+      - 'Makefile'
+      - 'pyproject.toml'
+      - 'requirements-test.txt'
+      - '.github/workflows/components.yml'
+  pull_request:
+    paths:
+      - 'runtime/**'
+      - 'tools/**'
+      - 'examples/**'
+      - 'tests/**'
+      - 'verifier/**'
+      - 'kernel'
+      - 'conftest.py'
+      - 'pytest.ini'
+      - 'Makefile'
+      - 'pyproject.toml'
+      - 'requirements-test.txt'
+      - '.github/workflows/components.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          # Keep the archived reporters, example links and host fixtures.
+          # Some historical result directories also end in .c.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/archive/
+            !/experiments/
+            /archive/tools/
+            /experiments/**/analysis.md
+            /experiments/**/config.json
+            /experiments/**/*.c
+            !/experiments/**/*.c/
+            /experiments/**/*.cpp
+            /experiments/**/*.S
+            /experiments/**/*.ll
+            /experiments/**/*.py
+      - name: Fetch the pinned kernel source
+        run: git submodule update --init --depth 1 kernel
+      - name: Install toolchain packages
+        run: |
+          sudo apt-get update && sudo apt-get install -y \
+            clang clang-18 llvm llvm-18 llvm-18-dev llvm-18-tools libclang-18-dev lld lld-18 cmake ninja-build \
+            libdw-dev libedit-dev libelf-dev libzstd-dev zlib1g-dev libbpf-dev pahole xz-utils busybox-static
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+      - name: Install command and test dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -e . -r requirements-test.txt
+          .venv/bin/ebpfos --help
+      - name: Run the host suite (no KVM guest)
+        run: >-
+          make test PYTHON=.venv/bin/python
+          PYTEST_ARGS='-p no:tools.eval.function_receipts -m "not guest and not function_check"'

@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Compiler placement evidence for explicit stock scope kfuncs, not a proof.
+// Cyclic CFGs/call graphs and unequal exit effects remain unresolved.
+// This is compiler placement evidence, never an admission proof.
+#pragma once
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/Module.h"
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace component_scopes {
+struct Site {
+  std::string function, location;
+  bool operator<(const Site &other) const {
+    return function < other.function ||
+           (function == other.function && location < other.location);
+  }
+};
+using Sites = std::set<Site>;
+struct Effect {
+  // Each stack position retains alternative sites from equal-depth branches.
+  // Pair combinations are placement candidates, not path-feasibility proofs.
+  std::array<std::vector<Sites>, 2> opens, closes;
+  std::set<std::string> pairs;
+  bool merge(const Effect &other) {
+    for (unsigned kind = 0; kind < 2; ++kind)
+      if (opens[kind].size() != other.opens[kind].size() ||
+          closes[kind].size() != other.closes[kind].size()) return false;
+    for (unsigned kind = 0; kind < 2; ++kind) {
+      for (unsigned i = 0; i < opens[kind].size(); ++i)
+        opens[kind][i].insert(other.opens[kind][i].begin(), other.opens[kind][i].end());
+      for (unsigned i = 0; i < closes[kind].size(); ++i)
+        closes[kind][i].insert(other.closes[kind][i].begin(), other.closes[kind][i].end());
+    }
+    pairs.insert(other.pairs.begin(), other.pairs.end());
+    return true;
+  }
+  bool balanced() const {
+    return opens[0].empty() && opens[1].empty() &&
+           closes[0].empty() && closes[1].empty();
+  }
+};
+inline Effect then(Effect left, const Effect &right) {
+  left.pairs.insert(right.pairs.begin(), right.pairs.end());
+  for (unsigned kind = 0; kind < 2; ++kind) {
+    for (const Sites &closers : right.closes[kind]) {
+      if (left.opens[kind].empty()) left.closes[kind].push_back(closers);
+      else {
+        Sites openers = left.opens[kind].back(); left.opens[kind].pop_back();
+        for (const Site &open : openers)
+          for (const Site &close : closers)
+            if (open.function != close.function)
+              left.pairs.insert(std::string(kind ? "rcu" : "preempt") + '\t' +
+                  open.function + '\t' + open.location + '\t' +
+                  close.function + '\t' + close.location);
+      }
+    }
+    left.opens[kind].insert(left.opens[kind].end(), right.opens[kind].begin(), right.opens[kind].end());
+  }
+  return left;
+}
+class Analysis {
+  std::set<llvm::Function *> active;
+  std::map<llvm::Function *, std::optional<Effect>> cache;
+  static int namedOperation(llvm::StringRef name) {
+    if (name == "bpf_preempt_disable") return 0;
+    if (name == "bpf_preempt_enable") return 1;
+    if (name == "bpf_rcu_read_lock") return 2;
+    if (name == "bpf_rcu_read_unlock") return 3;
+    return -1;
+  }
+  int operation(llvm::CallBase &call) const {
+    if (auto *callee = llvm::dyn_cast<llvm::Function>(call.getCalledOperand()->stripPointerCasts())) {
+      if (callee->isDeclaration() && !callee->getMetadata("ebpfos.component.import"))
+        return namedOperation(callee->getName());
+    }
+    return -1;
+  }
+  std::set<llvm::Function *> relevant;
+public:
+  explicit Analysis(llvm::Module &module) {
+    std::map<llvm::Function *, std::set<llvm::Function *>> callers;
+    std::vector<llvm::Function *> work;
+    for (llvm::Function &function : module) {
+      if (function.isDeclaration()) continue;
+      for (llvm::Instruction &instruction : llvm::instructions(function)) {
+        auto *call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+        if (!call) continue;
+        if (operation(*call) >= 0 && relevant.insert(&function).second) work.push_back(&function);
+        if (auto *callee = llvm::dyn_cast<llvm::Function>(call->getCalledOperand()->stripPointerCasts()))
+          callers[callee].insert(&function);
+      }
+    }
+    while (!work.empty()) {
+      auto *callee = work.back(); work.pop_back();
+      for (auto *caller : callers[callee])
+        if (relevant.insert(caller).second) work.push_back(caller);
+    }
+  }
+  std::optional<Effect> function(llvm::Function *function) {
+    if (!function || function->isDeclaration() || !relevant.count(function)) return Effect{};
+    if (auto it = cache.find(function); it != cache.end()) return it->second;
+    if (!active.insert(function).second) return std::nullopt;
+    std::map<llvm::BasicBlock *, unsigned> state;
+    std::map<llvm::BasicBlock *, Effect> effects;
+    std::map<llvm::Instruction *, Site> sites;
+    unsigned index = 0;
+    for (llvm::Instruction &instruction : llvm::instructions(function))
+      sites[&instruction] = {function->getName().str(), std::to_string(index++)};
+    std::function<std::optional<Effect>(llvm::BasicBlock *)> block =
+        [&](llvm::BasicBlock *bb) -> std::optional<Effect> {
+      if (state[bb] == 1) return std::nullopt;
+      if (state[bb] == 2) return effects[bb];
+      state[bb] = 1;
+      Effect prefix;
+      for (llvm::Instruction &instruction : *bb) {
+        auto *call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+        if (!call) continue;
+        if (!llvm::isa<llvm::CallInst>(call)) return std::nullopt;
+        auto *callee = llvm::dyn_cast<llvm::Function>(call->getCalledOperand()->stripPointerCasts());
+        int op = operation(*call);
+        if (op < 0 && !callee) continue; // Unmodelled effects stay diagnostic.
+        Effect next;
+        if (op >= 0) {
+          unsigned kind = op / 2;
+          bool opening = !(op % 2);
+          (opening ? next.opens[kind] : next.closes[kind]).push_back({sites[&instruction]});
+        } else {
+          auto effect = this->function(callee);
+          if (!effect) return std::nullopt;
+          next = *effect;
+        }
+        prefix = then(prefix, next);
+      }
+      auto *end = bb->getTerminator();
+      if (llvm::isa<llvm::ReturnInst>(end)) {
+        state[bb] = 2; effects[bb] = prefix; return prefix;
+      }
+      if (!llvm::isa<llvm::BranchInst>(end) && !llvm::isa<llvm::SwitchInst>(end)) return std::nullopt;
+      std::optional<Effect> suffix;
+      for (unsigned i = 0; i < end->getNumSuccessors(); ++i) {
+        auto next = block(end->getSuccessor(i));
+        if (!next) return std::nullopt;
+        if (!suffix) suffix = next;
+        else if (!suffix->merge(*next)) return std::nullopt;
+      }
+      if (!suffix) return std::nullopt;
+      Effect result = then(prefix, *suffix);
+      state[bb] = 2; effects[bb] = result; return result;
+    };
+    auto result = block(&function->getEntryBlock());
+    active.erase(function);
+    cache[function] = result;
+    return result;
+  }
+};
+} // namespace component_scopes

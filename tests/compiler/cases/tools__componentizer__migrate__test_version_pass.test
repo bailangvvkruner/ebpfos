@@ -1,0 +1,3 @@
+# REQUIRES: case-tools__componentizer__migrate__test_version_pass
+# RUN: %compiler_case 'tools/componentizer/migrate/test_version_pass.py' | %FileCheck %s
+# CHECK: PASS: tools/componentizer/migrate/test_version_pass.py

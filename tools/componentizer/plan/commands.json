@@ -1,0 +1,20 @@
+{
+  "build": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "build.sh"
+  },
+  "call-abi-frontier": {
+    "kind": "python",
+    "source": "call_abi_frontier.py"
+  },
+  "call-abi-pack-trial": {
+    "kind": "python",
+    "source": "call_abi_pack_trial.py"
+  },
+  "koperation-image-ids": {
+    "kind": "shell",
+    "shell": "sh",
+    "source": "koperation_image_ids.sh"
+  }
+}

@@ -1,0 +1,386 @@
+--- a/llvm/lib/Target/BPF/BPFISelLowering.h
++++ b/llvm/lib/Target/BPF/BPFISelLowering.h
+@@ -40,3 +40,20 @@
+   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+
++  // The native x86 ABI supports unaligned scalar word accesses. Keep their
++  // instruction width, including volatile MMIO, without strengthening the
++  // IR's alignment. Ordinary verification still checks the actual access.
++  bool allowsMisalignedMemoryAccesses(
++      EVT VT, unsigned AddrSpace = 0, Align Alignment = Align(1),
++      MachineMemOperand::Flags Flags = MachineMemOperand::MONone,
++      unsigned *Fast = nullptr) const override {
++    bool Allowed = !(Flags & MachineMemOperand::MOTargetFlag1) &&
++                   AddrSpace == 0 && !VT.isVector() &&
++                   (VT == MVT::i16 || VT == MVT::i32 || VT == MVT::i64);
++    if (Fast)
++      *Fast = Allowed;
++    return Allowed;
++  }
++
++  SDValue PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const override;
++
+   // This method returns the name of a target specific DAG node.
+--- a/llvm/lib/Target/BPF/BPFISelLowering.cpp
++++ b/llvm/lib/Target/BPF/BPFISelLowering.cpp
+@@ -17,6 +17,8 @@
+ #include "BPFSubtarget.h"
+ #include "BPFTargetMachine.h"
+ #include "llvm/CodeGen/CallingConvLower.h"
++#include "llvm/Analysis/ValueTracking.h"
++#include "llvm/CodeGen/PseudoSourceValue.h"
+ #include "llvm/CodeGen/MachineFrameInfo.h"
+ #include "llvm/CodeGen/MachineFunction.h"
+ #include "llvm/CodeGen/MachineInstrBuilder.h"
+@@ -78,6 +80,7 @@
+   setOperationAction(ISD::STACKSAVE, MVT::Other, Expand);
+   setOperationAction(ISD::STACKRESTORE, MVT::Other, Expand);
+   setOperationAction(ISD::VASTART, MVT::Other, Custom);
++  setTargetDAGCombine({ISD::LOAD, ISD::STORE});
+
+   // Set unsupported atomic operations as Custom so
+   // we can emit better error messages than fatal error
+@@ -318,6 +321,34 @@
+   // We'll still produce a fatal error downstream, but this diagnostic is more
+   // user-friendly.
+   fail(DL, DAG, Msg);
++}
++
++// Native byval and sret buffers are represented by checked stack regions in
++// independent verification. Let LLVM expand only their nonvolatile unaligned
++// accesses (and ordinary frame objects). Unknown/native memory retains its
++// original word width, particularly volatile MMIO. The target MMO flag keeps
++// later combines from merging these accesses back into an unaligned word.
++SDValue BPFTargetLowering::PerformDAGCombine(SDNode *N,
++                                            DAGCombinerInfo &DCI) const {
++  if (!DCI.isBeforeLegalizeOps() ||
++      (N->getOpcode() != ISD::LOAD && N->getOpcode() != ISD::STORE))
++    return SDValue();
++  auto *Memory = cast<MemSDNode>(N);
++  MachineMemOperand *MMO = Memory->getMemOperand();
++  EVT VT = Memory->getMemoryVT();
++  if (MMO->isVolatile() || MMO->isAtomic() || !VT.isScalarInteger() ||
++      MMO->getAlign().value() >= VT.getStoreSize())
++    return SDValue();
++  const Value *Base = MMO->getValue();
++  if (Base)
++    Base = getUnderlyingObject(Base);
++  const auto *Arg = dyn_cast_or_null<Argument>(Base);
++  if (isa_and_nonnull<AllocaInst>(Base) ||
++      isa_and_nonnull<FixedStackPseudoSourceValue>(MMO->getPseudoValue()) ||
++      (MMO->getPseudoValue() && MMO->getPseudoValue()->isStack()) ||
++      (Arg && (Arg->hasByValAttr() || Arg->hasStructRetAttr())))
++    MMO->setFlags(MachineMemOperand::MOTargetFlag1);
++  return SDValue();
+ }
+
+ SDValue BPFTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
+
+--- a/llvm/lib/Target/BPF/BPFInstrInfo.h
++++ b/llvm/lib/Target/BPF/BPFInstrInfo.h
+@@ -29,6 +29,15 @@
+ public:
+   BPFInstrInfo();
+
++  unsigned isLoadFromStackSlot(const MachineInstr &MI,
++                              int &FrameIndex) const override;
++  unsigned isLoadFromStackSlot(const MachineInstr &MI, int &FrameIndex,
++                              unsigned &MemBytes) const override;
++  unsigned isStoreToStackSlot(const MachineInstr &MI,
++                             int &FrameIndex) const override;
++  unsigned isStoreToStackSlot(const MachineInstr &MI, int &FrameIndex,
++                             unsigned &MemBytes) const override;
++
+   const BPFRegisterInfo &getRegisterInfo() const { return RI; }
+
+   void copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+--- a/llvm/lib/Target/BPF/BPFInstrInfo.cpp
++++ b/llvm/lib/Target/BPF/BPFInstrInfo.cpp
+@@ -28,6 +28,56 @@
+ BPFInstrInfo::BPFInstrInfo()
+     : BPFGenInstrInfo(BPF::ADJCALLSTACKDOWN, BPF::ADJCALLSTACKUP) {}
+
++// Describe existing full-register stack transfers to LLVM's spill machinery.
++// Offset/width and ordered-memory facts stay explicit: a partial object access
++// or a volatile operation cannot masquerade as a disposable spill/reload.
++static unsigned stackSlotTransfer(const MachineInstr &MI, int &FrameIndex,
++                                  unsigned &MemBytes, bool Load) {
++  MemBytes = 0;
++  switch (MI.getOpcode()) {
++  case BPF::LDD: if (!Load) return 0; MemBytes = 8; break;
++  case BPF::LDW32: if (!Load) return 0; MemBytes = 4; break;
++  case BPF::STD: if (Load) return 0; MemBytes = 8; break;
++  case BPF::STW32: if (Load) return 0; MemBytes = 4; break;
++  default: return 0;
++  }
++  if (MI.getNumExplicitOperands() != 3 || !MI.getOperand(0).isReg() ||
++      !MI.getOperand(1).isFI() || !MI.getOperand(2).isImm() ||
++      MI.getOperand(2).getImm() != 0 || MI.hasUnmodeledSideEffects() ||
++      llvm::any_of(MI.memoperands(), [](const MachineMemOperand *Memory) {
++        return !Memory->isUnordered();
++      })) {
++    MemBytes = 0;
++    return 0;
++  }
++  FrameIndex = MI.getOperand(1).getIndex();
++  return MI.getOperand(0).getReg();
++}
++
++unsigned BPFInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
++                                         int &FrameIndex) const {
++  unsigned Bytes;
++  return isLoadFromStackSlot(MI, FrameIndex, Bytes);
++}
++
++unsigned BPFInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
++                                         int &FrameIndex,
++                                         unsigned &MemBytes) const {
++  return stackSlotTransfer(MI, FrameIndex, MemBytes, true);
++}
++
++unsigned BPFInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
++                                        int &FrameIndex) const {
++  unsigned Bytes;
++  return isStoreToStackSlot(MI, FrameIndex, Bytes);
++}
++
++unsigned BPFInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
++                                        int &FrameIndex,
++                                        unsigned &MemBytes) const {
++  return stackSlotTransfer(MI, FrameIndex, MemBytes, false);
++}
++
+ void BPFInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
+                                MachineBasicBlock::iterator I,
+                                const DebugLoc &DL, MCRegister DestReg,
+
+--- a/llvm/lib/Target/BPF/BPFInstrInfo.cpp
++++ b/llvm/lib/Target/BPF/BPFInstrInfo.cpp
+@@ -15,5 +15,6 @@
+ #include "llvm/ADT/SmallVector.h"
+ #include "llvm/CodeGen/MachineBasicBlock.h"
++#include "llvm/CodeGen/MachineFrameInfo.h"
+ #include "llvm/CodeGen/MachineInstrBuilder.h"
+ #include "llvm/IR/DebugLoc.h"
+ #include "llvm/Support/ErrorHandling.h"
+@@ -130,16 +131,23 @@
+   if (I != MBB.end())
+     DL = I->getDebugLoc();
+
++  auto &MF = *MBB.getParent();
++  auto *Memory = MF.getMachineMemOperand(
++      MachinePointerInfo::getFixedStack(MF, FI), MachineMemOperand::MOStore,
++      TRI->getSpillSize(*RC), MF.getFrameInfo().getObjectAlign(FI));
++
+   if (RC == &BPF::GPRRegClass)
+     BuildMI(MBB, I, DL, get(BPF::STD))
+         .addReg(SrcReg, getKillRegState(IsKill))
+         .addFrameIndex(FI)
+-        .addImm(0);
++        .addImm(0)
++        .addMemOperand(Memory);
+   else if (RC == &BPF::GPR32RegClass)
+     BuildMI(MBB, I, DL, get(BPF::STW32))
+         .addReg(SrcReg, getKillRegState(IsKill))
+         .addFrameIndex(FI)
+-        .addImm(0);
++        .addImm(0)
++        .addMemOperand(Memory);
+   else
+     llvm_unreachable("Can't store this register to stack slot");
+ }
+@@ -156,10 +164,17 @@
+   if (I != MBB.end())
+     DL = I->getDebugLoc();
+
++  auto &MF = *MBB.getParent();
++  auto *Memory = MF.getMachineMemOperand(
++      MachinePointerInfo::getFixedStack(MF, FI), MachineMemOperand::MOLoad,
++      TRI->getSpillSize(*RC), MF.getFrameInfo().getObjectAlign(FI));
++
+   if (RC == &BPF::GPRRegClass)
+-    BuildMI(MBB, I, DL, get(BPF::LDD), DestReg).addFrameIndex(FI).addImm(0);
++    BuildMI(MBB, I, DL, get(BPF::LDD), DestReg)
++        .addFrameIndex(FI).addImm(0).addMemOperand(Memory);
+   else if (RC == &BPF::GPR32RegClass)
+-    BuildMI(MBB, I, DL, get(BPF::LDW32), DestReg).addFrameIndex(FI).addImm(0);
++    BuildMI(MBB, I, DL, get(BPF::LDW32), DestReg)
++        .addFrameIndex(FI).addImm(0).addMemOperand(Memory);
+   else
+     llvm_unreachable("Can't load this register from stack slot");
+ }
+--- a/llvm/lib/Target/BPF/BPFISelLowering.h
++++ b/llvm/lib/Target/BPF/BPFISelLowering.h
+@@ -145,7 +145,7 @@
+     return Op.size() >= 8 ? MVT::i64 : MVT::i32;
+   }
+
+-  bool isIntDivCheap(EVT VT, AttributeList Attr) const override { return true; }
++  bool isIntDivCheap(EVT VT, AttributeList Attr) const override;
+
+   bool shouldConvertConstantLoadToIntImm(const APInt &Imm,
+                                          Type *Ty) const override {
+--- a/llvm/lib/Target/BPF/BPFISelLowering.cpp
++++ b/llvm/lib/Target/BPF/BPFISelLowering.cpp
+@@ -39,6 +39,10 @@
+
+ #define DEBUG_TYPE "bpf-lower"
+
++cl::opt<bool> BPFExpandConstantDiv32("bpf-expand-constant-div32",
++  cl::Hidden, cl::init(true),
++  cl::desc("Use LLVM reciprocal expansion for constant 32-bit division"));
++
+ static cl::opt<bool> BPFExpandMemcpyInOrder("bpf-expand-memcpy-in-order",
+   cl::Hidden, cl::init(false),
+   cl::desc("Expand memcpy into load/store pairs in order"));
+@@ -198,6 +202,13 @@
+   HasJmp32 = STI.getHasJmp32();
+   HasJmpExt = STI.getHasJmpExt();
+   HasMovsx = STI.hasMovsx();
++}
++
++// x86 JIT division saves fixed registers and executes hardware DIV.
++// For 32-bit constants LLVM can use a legal 64-bit multiply and shift;
++// retain the ordinary 64-bit policy, whose high multiply is more costly.
++bool BPFTargetLowering::isIntDivCheap(EVT VT, AttributeList) const {
++  return VT != MVT::i32 || !BPFExpandConstantDiv32;
+ }
+
+ bool BPFTargetLowering::isOffsetFoldingLegal(const GlobalAddressSDNode *GA) const {
+--- a/llvm/lib/Target/BPF/BPFCheckAndAdjustIR.cpp
++++ b/llvm/lib/Target/BPF/BPFCheckAndAdjustIR.cpp
+@@ -315,3 +315,47 @@
++extern cl::opt<bool> BPFExpandConstantDiv32;
++
++// A reciprocal with an add correction computes (X - High) first. Losing
++// the relation between those operands can make a shrinking loop appear
++// unbounded to the verifier. Use a rounded-down reciprocal on backedges.
++static bool lowerLoopQuotients(BasicBlock &Header) {
++  bool Changed = false;
++  for (PHINode &Phi : Header.phis()) {
++    if (!Phi.getType()->isIntegerTy(32))
++      continue;
++    for (Value *V : Phi.incoming_values()) {
++      auto *Div = dyn_cast<BinaryOperator>(V);
++      if (!Div || Div->getOpcode() != Instruction::UDiv || Div->isExact())
++        continue;
++      Value *X = Div->getOperand(0);
++      auto *Frozen = dyn_cast<FreezeInst>(X);
++      if (X != &Phi && (!Frozen || Frozen->getOperand(0) != &Phi))
++        continue;
++      auto *C = dyn_cast<ConstantInt>(Div->getOperand(1));
++      if (!C || !(C->getZExtValue() & 1) || C->isOne() || C->isNegative())
++        continue;
++
++      // Leave the cheaper round-up expansion alone when it fits. Otherwise
++      // S = M*D + R with R < S/2^32 since D < 2*S/2^32. For all u32 X,
++      // X/D <= (X+1)*M/S < (X+1)/D, so truncation gives the same quotient.
++      // X+1 <= 2^32 and M < 2^32, hence the product fits in i64.
++      uint32_t D = C->getZExtValue();
++      unsigned Shift = 32 + Log2_32(D);
++      uint64_t S = uint64_t(1) << Shift;
++      if (D - S % D <= (S >> 32))
++        continue;
++      IRBuilder<> B(Div);
++      Value *Wide = B.CreateZExt(X, B.getInt64Ty());
++      Value *Next = B.CreateAdd(Wide, B.getInt64(1));
++      Value *Product = B.CreateMul(Next, B.getInt64(S / D));
++      Value *Q = B.CreateLShr(Product, Shift);
++      Div->replaceAllUsesWith(B.CreateTrunc(Q, Phi.getType()));
++      Div->eraseFromParent();
++      Changed = true;
++    }
++  }
++  return Changed;
++}
++
+ // Do the following transformation:
+ //
+ //   x < min(a, b) -> x < a && x < b
+@@ -349,6 +393,8 @@
+     LoopInfo &LI = getAnalysis<LoopInfoWrapperPass>(F).getLoopInfo();
+     for (Loop *L : LI)
+       for (BasicBlock *BB : L->blocks()) {
++        if (BPFExpandConstantDiv32 && LI.isLoopHeader(BB))
++          Changed |= lowerLoopQuotients(*BB);
+         // Filter out instructions coming from the same loop
+         Loop *BBLoop = LI.getLoopFor(BB);
+         auto OtherLoopFilter = [&](Instruction *I) {
+--- a/llvm/lib/Target/BPF/BPFInstrInfo.td
++++ b/llvm/lib/Target/BPF/BPFInstrInfo.td
+@@ -268,7 +268,19 @@
+ defm JSLE : J<BPF_JSLE, "s<=", BPF_CC_LE, BPF_CC_LE_32>;
+ defm JSET : J<BPF_JSET, "&", NoCond, NoCond>;
+ }
+
++// Branch directly on the original mask operands. AND remains available for
++// other uses; the existing JSET instruction does not overwrite either input.
++// Immediate masks retain the ordinary signed-32 encoding contract.
++def : Pat<(BPFbrcc (and GPR:$src, i64immSExt32:$mask), (i64 0), BPF_CC_NE, bb:$target),
++          (JSET_ri GPR:$src, i64immSExt32:$mask, bb:$target)>;
++def : Pat<(BPFbrcc (and GPR:$src, GPR:$mask), (i64 0), BPF_CC_NE, bb:$target),
++          (JSET_rr GPR:$src, GPR:$mask, bb:$target)>;
++def : Pat<(BPFbrcc (and GPR32:$src, i32immSExt32:$mask), (i32 0), BPF_CC_NE_32, bb:$target),
++          (JSET_ri_32 GPR32:$src, i32immSExt32:$mask, bb:$target)>;
++def : Pat<(BPFbrcc (and GPR32:$src, GPR32:$mask), (i32 0), BPF_CC_NE_32, bb:$target),
++          (JSET_rr_32 GPR32:$src, GPR32:$mask, bb:$target)>;
++
+ // ALU instructions
+ class ALU_RI<BPFOpClass Class, BPFArithOp Opc, int off,
+              dag outs, dag ins, string asmstr, list<dag> pattern>
+--- a/llvm/lib/Target/BPF/BPFMIPeephole.cpp
++++ b/llvm/lib/Target/BPF/BPFMIPeephole.cpp
+@@ -303,1 +303,45 @@
++// Keep the branch on the value carried around a shrinking loop. After
++// Y = X >> K, testing X < 2^K is equivalent to Y == 0, but only the
++// latter gives the verifier a nonzero lower bound for Y on fallthrough.
++static bool testShiftedValue(MachineInstr &Br, const BPFInstrInfo &TII) {
++  unsigned Op = Br.getOpcode();
++  bool Is32 = Op == BPF::JULT_ri_32 || Op == BPF::JUGE_ri_32 ||
++              Op == BPF::JULE_ri_32 || Op == BPF::JUGT_ri_32;
++  if (!Is32 && Op != BPF::JULT_ri && Op != BPF::JUGE_ri &&
++      Op != BPF::JULE_ri && Op != BPF::JUGT_ri)
++    return false;
++
++  auto Begin = Br.getParent()->instr_begin();
++  if (Br.getIterator() == Begin)
++    return false;
++  auto Shift = prev_nodbg(Br.getIterator(), Begin);
++  if (Shift == Begin ||
++      Shift->getOpcode() != (Is32 ? BPF::SRL_ri_32 : BPF::SRL_ri))
++    return false;
++  auto Copy = prev_nodbg(Shift, Begin);
++  if (Copy->getOpcode() != (Is32 ? BPF::MOV_rr_32 : BPF::MOV_rr))
++    return false;
++
++  Register X = Br.getOperand(0).getReg();
++  Register Y = Shift->getOperand(0).getReg();
++  int64_t K = Shift->getOperand(2).getImm();
++  bool Mask = Op == BPF::JULE_ri || Op == BPF::JULE_ri_32 ||
++              Op == BPF::JUGT_ri || Op == BPF::JUGT_ri_32;
++  if (X == Y || Copy->getOperand(1).getReg() != X ||
++      Copy->getOperand(0).getReg() != Y || Shift->getOperand(1).getReg() != Y ||
++      K <= 0 || K > 30 ||
++      Br.getOperand(1).getImm() != (1LL << K) - (Mask ? 1 : 0))
++    return false;
++
++  bool Zero = Op == BPF::JULT_ri || Op == BPF::JULT_ri_32 ||
++              Op == BPF::JULE_ri || Op == BPF::JULE_ri_32;
++  Br.setDesc(TII.get(Is32 ? (Zero ? BPF::JEQ_ri_32 : BPF::JNE_ri_32)
++                          : (Zero ? BPF::JEQ_ri : BPF::JNE_ri)));
++  Shift->getOperand(0).setIsDead(false);
++  Br.getOperand(0).setIsKill(false);
++  Br.getOperand(0).setReg(Y);
++  Br.getOperand(1).setImm(0);
++  return true;
++}
++
+ struct BPFMIPreEmitPeephole : public MachineFunctionPass {
+@@ -332,4 +376,7 @@
+     bool Changed;
+     Changed = eliminateRedundantMov();
++    for (MachineBasicBlock &MBB : MF)
++      for (MachineInstr &Br : MBB.terminators())
++        Changed |= testShiftedValue(Br, *TII);
+     if (SupportGotol)
+       Changed = adjustBranch() || Changed;

@@ -1,0 +1,276 @@
+"""Read finished scope intervals without changing workers, verdicts or tiers.
+
+Own-body results and complete-load results have separate before availability.
+Missing root loads may have named global proofs, but no complete-load outcome.
+With completed_baseline enabled, the finished census supplies body admissions;
+preparation refusals and missing successful loads stay distinct from rejections.
+The report is a finite observation, never a whole-image gain ranking.
+"""
+import argparse
+from collections import Counter
+import copy
+import csv
+import gzip
+import json
+import io
+import os
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+CODE = Path(__file__).resolve().parent
+sys.path.insert(0, str(CODE))
+sys.path.insert(0, str(CODE.parents[2]))
+from subprograms import collect_evidence, configure_names
+from tools.common import write_csv as write
+from tools.common import write_packed as packed
+from tools.common import json_lines
+from tools.common import read_packed_json as read
+
+
+def rows(path):
+    return list(json_lines(path))
+
+
+def table(path, records):
+    if not records:
+        path.write_text('observations\n')
+        return
+    write(path, records)
+
+
+def load_baseline(paths):
+    result = {}; duplicates = 0
+    for path in paths:
+        for row in rows(Path(path)):
+            index = int(row['id'])
+            if index in result:
+                duplicates += 1
+            result[index] = row
+    return result, duplicates
+
+
+def load_completed_baseline(source, compiled):
+    """Read observed census rows, including bodies proved in other loads."""
+    result = {}
+    keys = ['id', 'function', 'compiled', 'admitted', 'verification', 'rc',
+            'load_verifier_message', 'verifier_message', 'own_body_evidence','own_body_verdict']
+    for leaf in ['per-function.jsonl.gz', 'auxiliary-functions.jsonl.gz']:
+        for row in json_lines(source/leaf):
+            index = int(row['id'])
+            result[index] = {key: row[key] for key in keys if key in row}
+    return result
+
+
+def before_state(index, compiled, loaded, refusals, proofs, completed=None):
+    if compiled.get(index, {}).get('compiled') is False:
+        return dict(own_known=True, load_known=True, own=False, complete=False,
+                    state='not_compiled', rc=None, message=compiled[index].get('error', ''))
+    if completed is not None and index in completed:
+        row = completed[index]
+        if 'rc' in row:
+            state = 'loaded'
+            if row.get('admitted') and loaded.get(index, {}).get('own_body_verdict') != 'admitted' and \
+                    (row.get('own_body_evidence') or {}).get('load_id', index) != index:
+                state = 'loaded_with_other_body_proof'
+        elif row.get('admitted'):
+            state = 'other_load_body_check'
+        elif index in refusals:
+            state = 'dependency_not_compiled'
+        else:
+            state = 'completed_'+row.get('verification', 'unrecorded')
+        message = (','.join(refusals[index]['callees']) if state == 'dependency_not_compiled'
+                   else row.get('load_verifier_message', row.get('verifier_message', '')))
+        own_known=row.get('admitted') is True or row.get('own_body_verdict') in ('admitted','rejected')
+        return dict(own_known=own_known,load_known=row.get('rc') is not None,
+                    own=(row.get('admitted',row.get('own_body_verdict')=='admitted') if own_known else None),
+                    complete=(row['rc'] == 0 if row.get('rc') is not None else None), state=state, rc=row.get('rc'),
+                    message=message)
+    if index in loaded:
+        row = loaded[index]
+        own=row.get('own_body_verdict')
+        return dict(own_known=own in ('admitted','rejected'),load_known=row.get('rc') is not None,
+                    own=(own=='admitted' if own in ('admitted','rejected') else None),
+                    complete=(row['rc']==0 if row.get('rc') is not None else None), state='loaded', rc=row.get('rc'),
+                    message=row.get('load_verifier_message', row.get('verifier_message', '')))
+    if index in refusals:
+        return dict(own_known=True, load_known=True, own=False, complete=False,
+                    state='dependency_not_compiled', rc=None,
+                    message=','.join(refusals[index]['callees']))
+    proof = proofs.get(index, {})
+    if proof.get('own_body_verdict') in ['admitted', 'rejected']:
+        return dict(own_known=True, load_known=False, own=proof['own_body_verdict'] == 'admitted',
+                    complete=None, state='other_load_body_check', rc=None,
+                    message=proof.get('verifier_message', ''))
+    return dict(own_known=False, load_known=False, own=None, complete=None,
+                state='pending', rc=None, message='')
+
+
+def readback(config, changed, raw):
+    """Read exact saved cache triplets and their original complete KVM archives."""
+    import run as runner
+    from retention import retained_loads
+    from retention import load_records
+    output = []; wanted = {}; archive_details = []
+    for option, case in config['options'].items():
+        directory = Path(case['raw'])
+        inputs=retained_loads(directory, (row['id'] for row in changed if row['option']==option))
+        for saved in [r for r in changed if r['option'] == option]:
+            index = saved['id']
+            archive_path,payload=inputs[index]
+            buffer=io.BytesIO()
+            with ZipFile(buffer,'w') as archive:
+                for name,body in payload.items():archive.writestr(name,body)
+            data=buffer.getvalue()
+            row = dict(id=index, function=saved['function'], compiled=True)
+            runner.apply_verdict(row, json.loads(payload['json']), payload['verifier'].decode(errors='replace'),
+                                 payload['libbpf'].decode(errors='replace'))
+            wanted.setdefault(archive_path, {})[int(index)] = payload
+            destination = raw/'raw-readback'/option/(str(index)+'.zip')
+            destination.parent.mkdir(parents=True, exist_ok=True); destination.write_bytes(data)
+            output.append(dict(option=option, id=index, function=saved['function'], raw_rc=row['rc'],
+                raw_own_body_verdict=row['own_body_verdict'], saved_rc=saved['rc'],
+                saved_own_body_verdict=saved['own_body_verdict'],
+                outcomes_equal=(row['rc']==saved['rc'] and row['own_body_verdict']==saved['own_body_verdict']),
+                saved_load_class=saved['load_class'], current_load_class=row.get('load_verifier_class'),
+                new_KVM_runs=0, archive=str(archive_path)))
+    for path, targets in wanted.items():
+        found = set(); payload_observations = []
+        for index, payload in load_records(path):
+            if index in targets:
+                payload_observations.append(dict(id=index,matches_cache=payload==targets[index]))
+                found.add(index)
+        command = path.with_name(path.name.removesuffix('-output.tar.gz')+'-command.json.gz')
+        actual = read(command)
+        destination = raw/'kvm'/(str(len(archive_details))+'-'+path.name)
+        destination.parent.mkdir(exist_ok=True)
+        if not destination.exists():
+            os.link(path, destination)
+        archive_details.append(dict(path=str(path), command_path=str(command), command=actual,
+            selected_ids=sorted(targets), unobserved_ids=sorted(targets.keys()-found),
+            payload_observations=payload_observations,complete_archive_decoded=True))
+    packed(raw/'raw-readback.json.gz', output); packed(raw/'original-archives.json.gz', archive_details)
+    return output, len(archive_details)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ['config', 'raw', 'report']:
+        parser.add_argument('--'+name, type=Path, required=True)
+    parser.add_argument('--readback', action='store_true', help='Decode changed records and their original KVM archives')
+    args = parser.parse_args()
+    config = json.loads(args.config.read_text())
+    source = Path(config['source'])
+    raw, report = args.raw, args.report
+    raw.mkdir(parents=True, exist_ok=True); report.mkdir(parents=True, exist_ok=True)
+    with gzip.open(source/'function-debug-names.tsv.gz', 'rt') as stream:
+        configure_names(list(csv.reader(stream, delimiter='\t')))
+    compiled = {int(row['id']): row for row in rows(source/'compilation-only.jsonl.gz')}
+    completed = load_completed_baseline(source, compiled) if config.get('completed_baseline') else None
+    loaded, duplicate = load_baseline(config['baseline_inputs'])
+    refusals = {int(row['id']): row for row in read(source/'load-dependency-refusals.json.gz')['rows']}
+    proofs = {index: dict(id=index, function=row['function'], compiled=row['compiled'], admitted=False)
+              for index, row in compiled.items()}
+    for index, row in loaded.items():
+        proofs[index] = copy.deepcopy(row)
+    collect_evidence(list(proofs.values()))
+    frozen = read(Path(config['frozen']))
+    with gzip.open(source/'source-names.gz', 'rt') as stream:
+        originals = {line.split('\t', 1)[0] for line in stream if '\t' in line}
+    records = []; summaries = []; batches = []; inputs = []
+    source_indices = {row['function']:index for index,row in compiled.items()}
+    baseline_paths = [Path(p) for p in config['baseline_inputs']]
+    if completed is not None:
+        baseline_paths += [source/leaf for leaf in
+                           ['summary.json.gz', 'per-function.jsonl.gz', 'auxiliary-functions.jsonl.gz']]
+    for path in baseline_paths:
+        inputs.append(dict(path=str(path)))
+    for option, case in config['options'].items():
+        directory = Path(case['raw']); start, end = case['first'], case['last']
+        previous = set(); selected = set(); measurements = []
+        for number in range(1, end+1):
+            batch = f'{option}-follow-{number:04d}'
+            folder = directory/'ready-verification'/batch
+            if number < start:
+                previous.update(int(row['id']) for row in rows(folder/'selection.jsonl.gz'))
+                continue
+            outcome = rows(folder/'functions.jsonl.gz'); selection = rows(folder/'selection.jsonl.gz')
+            indices = {int(row['id']) for row in outcome}
+            repeated_indices = len(outcome)-len(indices)
+            overlap = indices & (previous | selected)
+            selected.update(indices)
+            summary = read(folder/'summary.json.gz')
+            batches.append(dict(option=option,batch=batch,**summary,observed_programs=len(outcome),
+                selection_rows=len(selection),repeated_indices=repeated_indices,overlap_ids=sorted(overlap),
+                selection_matches=[(r['id'],r['function']) for r in selection]==[(r['id'],r['function']) for r in outcome]))
+            packed(raw/'batches'/batch/'rows.json.gz', outcome)
+            for leaf in ['functions.jsonl.gz', 'selection.jsonl.gz', 'summary.json.gz']:
+                path = folder/leaf
+                inputs.append(dict(path=str(path)))
+            for row in outcome:
+                index = int(row['id']); source_index=source_indices.get(row['function'])
+                before=before_state(source_index,compiled,loaded,refusals,proofs,completed)
+                record = dict(option=option, batch=batch, id=index, function=row['function'],
+                    unit_kind='original' if row['function'] in originals else 'helper',
+                    before_id=source_index,before_compiled=compiled.get(source_index,{}).get('compiled'),before_state=before['state'],
+                    before_own_known=before['own_known'], before_load_known=before['load_known'],
+                    before_own_admitted=before['own'],
+                    own_known=row.get('own_body_verdict') in ('admitted','rejected'),
+                    own_admitted=(row.get('own_body_verdict')=='admitted' if row.get('own_body_verdict') in ('admitted','rejected') else None),
+                    load_known=row.get('rc') is not None,
+                    before_complete_load=before['complete'], complete_load=(row['rc']==0 if row.get('rc') is not None else None),
+                    before_rc=before['rc'], rc=row.get('rc'), own_body_verdict=row.get('own_body_verdict'),
+                    load_class=row.get('load_verifier_class'), before_message=before['message'],
+                    message=row.get('load_verifier_message', ''), tier='unrecorded', whole_image=False)
+                records.append(record); measurements.append(record)
+        summary = dict(option=option, batches=end-start+1, programs=len(measurements),
+            original_functions=sum(r['unit_kind'] == 'original' for r in measurements),
+            helpers=sum(r['unit_kind'] == 'helper' for r in measurements),
+            own_body_admitted=sum(r['own_admitted'] is True for r in measurements),
+            complete_loads=sum(r['complete_load'] is True for r in measurements),
+            reused=sum(b['verification']['reused'] for b in batches if b['option'] == option),
+            fresh_verdicts=sum(b['verification']['fresh_verdicts'] for b in batches if b['option'] == option),
+            newly_compiled_roots=sum(r['before_compiled'] is False for r in measurements),
+            own_before_known=sum(r['before_own_known'] for r in measurements),
+            own_before_pending=sum(not r['before_own_known'] for r in measurements),
+            load_before_known=sum(r['before_load_known'] for r in measurements),
+            load_before_pending=sum(not r['before_load_known'] for r in measurements))
+        for prefix, known, old, new in [('own', 'before_own_known', 'before_own_admitted', 'own_admitted'),
+                                       ('complete_load', 'before_load_known', 'before_complete_load', 'complete_load')]:
+            summary[prefix+'_gains'] = sum(r[known] and r[new] is True and r[old] is False for r in measurements)
+            summary[prefix+'_losses'] = sum(r[known] and r[old] is True and r[new] is False for r in measurements)
+        summary.update(rc0_without_root_proof=sum(r['complete_load'] is True and r['own_admitted'] is not True for r in measurements),
+                       whole_image_gain_measured=False)
+        summaries.append(summary)
+    changes = [r for r in records if (r['before_own_known'] and r['own_known'] and r['before_own_admitted'] != r['own_admitted']) or
+               (r['before_load_known'] and r['load_known'] and r['before_complete_load'] != r['complete_load'])]
+    frozen_rows = []
+    for option in config['options']:
+        for label, names in frozen.items():
+            subset = [r for r in records if r['option'] == option and r['function'] in names]
+            frozen_rows.append(dict(option=option, list=label, names=len(names), observed=len(subset),
+                own_gains=sum(r['before_own_known'] and r['own_admitted'] is True and r['before_own_admitted'] is False for r in subset),
+                own_losses=sum(r['before_own_known'] and r['before_own_admitted'] is True and r['own_admitted'] is False for r in subset),
+                complete_load_gains=sum(r['before_load_known'] and r['complete_load'] is True and r['before_complete_load'] is False for r in subset),
+                complete_load_losses=sum(r['before_load_known'] and r['before_complete_load'] is True and r['complete_load'] is False for r in subset),
+                binding_replay=False))
+    stops = []
+    for option in config['options']:
+        counts = Counter(r['load_class'] or 'unclassified' for r in records if r['option'] == option and r['complete_load'] is False)
+        stops.extend(dict(option=option, rank=n, failure_class=label, functions=count, whole_image=False)
+                     for n, (label, count) in enumerate(counts.most_common(), 1))
+    for name, value in [('results', summaries), ('functions', records), ('changes', changes),
+                        ('frozen', frozen_rows), ('failures', stops)]:
+        table(report/(name+'.csv'), value)
+        packed(raw/(name+'.json.gz'), value)
+    packed(raw/'batches.json.gz', batches); packed(raw/'inputs.json.gz', inputs)
+    packed(raw/'baseline-proofs.json.gz', list(proofs.values()))
+    checked, archives = readback(config, changes, raw) if args.readback else ([], 0)
+    if args.readback:
+        table(report/'raw-readback.csv', [{k: v for k, v in row.items() if k not in ['archive']}
+                                         for row in checked])
+    (report/'config.json').write_text(json.dumps(dict(config, raw=str(raw), baseline_loads=len(loaded),
+        duplicate_baseline_records=duplicate, compiler_calls=0, new_KVM_runs=0,
+        raw_triplet_readbacks=len(checked), original_guest_archives=archives,
+        whole_image_gain_measured=False, final_tiers_recorded=False), indent=2)+'\n')
+    print(json.dumps(summaries), flush=True)

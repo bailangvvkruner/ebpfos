@@ -1,0 +1,3 @@
+# REQUIRES: case-verifier__test_offline
+# RUN: %compiler_case 'verifier/test_offline.py' | %FileCheck %s
+# CHECK: PASS: verifier/test_offline.py

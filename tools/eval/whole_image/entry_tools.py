@@ -1,0 +1,36 @@
+"""Build the existing component entry tools; retain their small source closure."""
+from tools.common import run_logged, thread_map, write_packed
+from tools import toolchain
+import json, os, shutil, subprocess, sys, tarfile
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[3]
+def build(work,out,compiler,jobs=4,selected_tools=None,source_root=None,source_revision=None):
+    root=Path(source_root).resolve()if source_root is not None else ROOT
+    work.mkdir(parents=True,exist_ok=True);out.mkdir(parents=True,exist_ok=True);source=work/'source';source.mkdir(exist_ok=True);tools=work/'tools';tools.mkdir(exist_ok=True)
+    census='tools/eval'if(root/'tools/eval/whole_image').is_dir()else'tools/whole_image'
+    paths=subprocess.check_output(['rg','--files','tools/componentizer','tools/componentizer/btf',census,'runtime','archive/experiments/wk-whole-kernel','kernel/tools/include','kernel/tools/lib','kernel/tools/arch','kernel/kernel/ebpfos'],cwd=root,text=True).splitlines()
+    selected=[p for p in paths if (Path(p).suffix in {'.h','.cpp','.c','.py','.inc','.def','.sh'} or Path(p).name=='commands.json')]+['pyproject.toml']
+    if(root/'tools/kvm_guest').is_dir():
+        selected += [str(p.relative_to(root)) for p in sorted((root/'tools/kvm_guest').iterdir()) if p.is_file() and p.suffix in {'.py','.c'}]
+    elif(root/'tools/kvm_guest.py').exists():selected.append('tools/kvm_guest.py')
+    if (root/'tools/compiler.py').is_file():selected.append('tools/compiler.py')
+    with tarfile.open(out/'source.tar.gz','w:gz')as archive:
+        for name in selected:
+            p=source/name;p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(root/name,p);archive.add(p,arcname=name,recursive=False)
+    def command(item):
+        name,unit,plugin=item
+        args=[sys.executable, Path(toolchain.__file__).with_name('__main__.py'), 'entry-bundle-'+name,
+              '--source-root', str(root), '--output', str(tools/name)]
+        q = run_logged(args, out / (name + '.log.gz'), check=False, status_key='returncode');q.check_returncode()
+
+    tasks=[('entry-points','entry_points.cpp',False),('export-abi','export_abi.cpp',False),('prepare.so','elf_prepare.cpp',True),('image-link','image_link.cpp',False),('field-relocate','field_relocate.cpp',False),('compiled-imports','compiled_imports.cpp',False)]
+    if selected_tools is not None:tasks=[item for item in tasks if item[0]in selected_tools]
+    with thread_map(command, tasks, jobs=jobs) as results:list(results)
+    for name,target in [('driver','driver'),('field-tool','field-tool'),('storage.so','kernel-globals.so'),('publication.so','types.so'),('linker','linker')]:
+        link=tools/name
+        if not link.exists():link.symlink_to(compiler.resolve()/target)
+    data=dict(work=str(work.resolve()),source=str(source.resolve()),tools=str(tools.resolve()),compiler_tools=str(compiler.resolve()),selected_tools=[item[0]for item in tasks],tool_source_revision=source_revision or subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip())
+    write_packed(out/'tools.json.gz', data, parents=False, mtime=None);return data
+def main():
+    import argparse
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--work',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--compiler',type=Path,required=True);p.add_argument('--jobs',type=int,default=4);a=p.parse_args();print(json.dumps(build(a.work,a.out,a.compiler,a.jobs)))

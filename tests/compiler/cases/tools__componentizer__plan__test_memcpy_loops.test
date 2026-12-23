@@ -1,0 +1,3 @@
+# REQUIRES: case-tools__componentizer__plan__test_memcpy_loops
+# RUN: %compiler_case 'tools/componentizer/plan/test_memcpy_loops.py' | %FileCheck %s
+# CHECK: PASS: tools/componentizer/plan/test_memcpy_loops.py

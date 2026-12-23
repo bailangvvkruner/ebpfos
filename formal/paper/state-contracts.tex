@@ -1,0 +1,65 @@
+\subsection{Checked contracts for shared object state}
+A shared object contract contains its BTF representation, the meaning of each
+field, the owner's entry lock and lifetime protocol, the states each version
+accepts, and the states each can write. Meanings and entry protocols are
+specifications; BTF describes representation and cannot infer their meaning.
+For the implemented scalar class, a field's invariant is an unsigned interval.
+Source analysis covers every load and store in the supplied bodies and uses
+LLVM known bits to bound every stored value. Source member names, offsets and
+widths must agree with the native BTF. Unknown effects require another
+certificate; they do not cause code to be classified as Native.
+Immutable scalar table reads additionally require the accepted field range
+to bound each index. The original test methods use eight-entry successor
+tables: admitting a peer that writes outside this domain would permit an
+out-of-bounds source read, not merely violate an arbitrary policy label.
+
+The finite checker \lean{Replacement.StateContract.check} requires matching
+representations, meanings and entry protocols. Every possible store must lie
+within both versions' accepted intervals, which may differ.
+\lean{Replacement.StateContract.checkAdmission} additionally requires the
+original invariant to imply the peer's entry invariant, establishing admission
+of existing data without reading it. For example, an original accepting
+$0\ldots7$ can share with a peer accepting $0\ldots15$ and writing only
+$0\ldots3$. Compatible future writes alone do not establish the initial state.
+The original owner
+must establish the envelope initially, cover every writer and retain the
+original lock and lifetime discipline. A family includes every coexisting
+version, including retained handles and views; checking only the adjacent
+release is insufficient. Separate component fragments naming the same object
+are checked against its first supplied original. Checking each fragment in
+isolation could admit incompatible writers even when each fragment is valid
+alone. \lean{Replacement.StateContract.checkDomain} checks their combined
+members; unrelated object domains keep their own original.
+
+\begin{theorem}[Checked shared-state non-interference]
+\lean{Replacement.StateContract.checked_mutual_preservation} derives preservation
+of each peer's accepted state from the finite check and source-store coverage.
+\lean{Replacement.StateContract.checked_initial_acceptance} establishes the
+peer's entry condition from the original accepted state.
+\lean{Replacement.StateContract.checked_family_covers} lifts this to all
+admitted versions.
+\lean{Replacement.StateContract.checked_grouped_family_covers} proves this
+coverage when components supply separate fragments for one domain.
+With memory separation, \lean{Replacement.StateContract.checked_cross_scope_noninterference}
+then preserves the original and every peer's accepted states and projects every scope to
+its own execution, allowing foreign writes only through declared shared data.
+\lean{Replacement.StateContract.checked_infinite_noninterference} proves the
+same statement at every point of an infinite interleaving.
+\lean{Replacement.StateContract.checked_grouped_cross_scope_noninterference}
+connects the finite domain check to guarantee 3 for the combined source-user set.
+\end{theorem}
+The relational private-memory statement is
+\lean{Replacement.StateContract.private_memory_unobservable}. These statements
+use the original unmediated \lean{Replacement.execute}; the contract is never
+consulted by an executing method. The runtime C checker runs after program
+loading and before publication of L6 rules, L7 handles or L8 view choices.
+A failed state contract leaves the old rule unchanged and does not alter a
+program's verified, trusted or Native tier.
+
+The source reader and C implementation are trusted implementations of the
+Lean contract, not verified extracted code. Complete writer discovery,
+initialization, locking, lifetime and the source-to-instruction connection
+remain explicit premises. Memory separation is conditional on the recorded
+verifier guarantees; trusted and Native code assume it. Scalar intervals do
+not establish arbitrary relational invariants, commutation or equivalence of
+changed implementations.
