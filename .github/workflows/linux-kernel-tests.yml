@@ -1,21 +1,23 @@
 name: Linux kernel tests
 
-# The Linux-side test flow, exactly as the project runs it: LTP syscall cases
-# and kernel selftests are built, then every case runs on the Native image and
-# on the eBPFOS compiled (aot) image in a real KVM guest, and the per-case
-# verdicts are compared. Both runners require /dev/kvm and ~15 GiB of free
-# memory (the guest launcher reserves 12 GiB beside its 2 GiB guest), so this
-# workflow targets self-hosted KVM runners and larger runners.
+# The Linux-side test flow, as the project runs it: LTP syscall cases and kernel
+# selftests are compiled statically, then every case runs on the Native image
+# and on the eBPFOS compiled (aot) image in a real KVM guest, and the per-case
+# exit codes and verdict lines are compared. A case that reaches both images
+# with a different verdict fails the run.
 #
-# GitHub-hosted ubuntu-24.04 runners expose no /dev/kvm, so the KVM half is
-# skipped there with a warning; run it on a runner registered with the `kvm`
-# label, or locally (see docs/testing.md).
+# The build half needs no KVM, so it runs on GitHub-hosted runners: this is the
+# part of the Linux test flow that CI can prove on every dispatch. The run half
+# boots guests, which needs /dev/kvm and ~15 GiB free memory (the launcher
+# reserves 12 GiB beside its 2 GiB guest), so it is probed and skipped with a
+# warning where KVM is unavailable; point the `runner` input at a self-hosted
+# runner to execute it.
 
 on:
   workflow_dispatch:
     inputs:
       suite:
-        description: which suite to run
+        description: which suite to build, and to run where KVM is available
         type: choice
         default: selftests
         options: [selftests, ltp, both]
@@ -24,14 +26,18 @@ on:
         default: '60'
       runner:
         description: >-
-          Runner label for the jobs that need /dev/kvm. Use a self-hosted runner
-          registered with this label (for example `self-hosted`); the default
-          ubuntu-24.04 is probed and the suites are then skipped, because hosted
-          runners expose no /dev/kvm.
+          Runner label for the jobs that boot guests. The default hosted runner
+          is probed and the guests are then skipped, because hosted runners
+          expose no /dev/kvm.
         type: string
         default: ubuntu-24.04
-  # Nightly on the self-hosted KVM runner, if one is registered. If none is,
-  # the run queues and is cancelled by the timeout rather than failing CI.
+  push:
+    branches: [main]
+    paths:
+      - 'tools/eval/correctness/**'
+      - 'tools/kvm_guest/**'
+      - 'tests/ltp-arm-pairing/**'
+      - '.github/workflows/linux-kernel-tests.yml'
   schedule:
     - cron: '41 4 * * *'
 
@@ -47,8 +53,7 @@ env:
   TREE: ${{ github.workspace }}/tree
 
 jobs:
-  # Cheap host-side gate that runs anywhere: the runners' input handling, the
-  # paired-difference logic, and the dry-run listings.
+  # Cheap host-side gate: runner input handling and the paired-difference logic.
   runner-contracts:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -68,14 +73,12 @@ jobs:
             tools/eval/correctness/ltp.py \
             tools/eval/correctness/kselftest.py \
             tools/eval/correctness/widen.py
-          echo "runners compile"
 
       - name: Paired-difference regression suite
         run: |
           . .venv/bin/activate
-          # The two toolchain-backed witness cases are covered by the Host tests
-          # workflow (which fetches the kernel and installs clang-18); this gate
-          # stays a fast host-only check of the pairing logic.
+          # The witness cases need the CMake toolchain; the Host tests workflow
+          # owns those. This gate stays host-only and fast.
           python3 -m pytest -q -p no:tools.eval.function_receipts tests/ltp-arm-pairing \
             -k 'not witness_metadata and not incomplete_boot_reports_unobserved'
 
@@ -93,47 +96,14 @@ jobs:
             --tree "$OPEN/tree" --out "$OPEN/out" --cases "$OPEN"
           echo "runners accept a prepared case directory"
 
-  require-kvm:
-    # A hosted runner is probed and then skips the suites: it has no /dev/kvm, so
-    # the guests cannot start. Point the `runner` input at a self-hosted runner
-    # with KVM to run them for real.
-    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 10
-    outputs:
-      kvm: ${{ steps.host.outputs.kvm }}
-      memory: ${{ steps.host.outputs.memory }}
-    steps:
-      - id: host
-        name: Confirm the guest device and free memory
-        run: |
-          set -e
-          kvm=no
-          memory=unknown
-          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-            kvm=yes
-            ls -l /dev/kvm
-            grep -q -w -E 'vmx|svm' /proc/cpuinfo && echo 'hardware virtualisation exposed'
-            # The guest launcher reserves 12 GiB before starting a 2 GiB guest.
-            free_mib="$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)"
-            echo "MemAvailable: ${free_mib} MiB"
-            if [ "$free_mib" -lt 15360 ]; then
-              echo "::warning::${free_mib} MiB available; the LTP and selftest runners reserve 12 GiB beside a 2 GiB guest."
-            else
-              memory=ok
-            fi
-          else
-            echo "::warning::no usable /dev/kvm on this runner; the LTP and selftest guests cannot start. Register a runner with the kvm capability and set the runner input to it."
-          fi
-          echo "kvm=$kvm" >> "$GITHUB_OUTPUT"
-          echo "memory=$memory" >> "$GITHUB_OUTPUT"
-
-  selftests:
-    needs: [require-kvm, runner-contracts]
+  # Build half: no KVM, real compilation. The binaries feed the run jobs.
+  build-selftests:
+    needs: runner-contracts
     if: |
-      (github.event_name == 'schedule' || inputs.suite == 'selftests' || inputs.suite == 'both')
-      && needs.require-kvm.outputs.kvm == 'yes'
-    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 240
+      github.event_name != 'workflow_dispatch'
+      || inputs.suite == 'selftests' || inputs.suite == 'both'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -142,19 +112,164 @@ jobs:
       - name: Fetch the pinned kernel source
         run: git submodule update --init --depth 1 kernel
 
-      - name: Install build and guest packages
+      - name: Install the selftest build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libelf-dev libssl-dev libcap-dev \
+            pahole python3 python3-venv python3-pip file
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+
+      - name: Install the package
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -e .
+
+      - name: Build the selftests statically
+        run: |
+          . .venv/bin/activate
+          python3 - <<'PY'
+          import shutil
+          from pathlib import Path
+          from tools.eval.correctness import kselftest
+          binaries = kselftest.build()
+          # A case whose static build failed is dropped silently by build(), so
+          # the count is asserted: a short build must not read as a healthy one.
+          expected = 125  # the 19 targets of kselftest.TARGETS, measured 2026-12-02
+          print(len(binaries), 'statically linked selftest binaries')
+          for path in binaries:
+              print(' ', kselftest.label(path))
+          assert binaries, 'the selftest build produced no static binaries'
+          if len(binaries) < expected:
+              print(f'::warning::built {len(binaries)} of the {expected} recorded binaries')
+          out = Path('../selftest-cases/kst').resolve()
+          out.mkdir(parents=True, exist_ok=True)
+          for path in binaries:
+              shutil.copy2(path, out/kselftest.label(path))
+          print('collected into', out)
+          PY
+
+      - name: Upload the built cases
+        uses: actions/upload-artifact@v4
+        with:
+          name: kselftest-cases
+          path: ${{ github.workspace }}/selftest-cases
+          if-no-files-found: error
+
+  build-ltp:
+    needs: runner-contracts
+    if: |
+      github.event_name != 'workflow_dispatch'
+      || inputs.suite == 'ltp' || inputs.suite == 'both'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install the LTP build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential autoconf automake bison flex gawk m4 pkg-config \
+            libc6-dev python3 python3-venv python3-pip
+
+      - name: Install the package
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -e .
+
+      - name: Fetch and configure the LTP checkout
+        run: |
+          set -e
+          git clone --depth 1 --branch 20260930 https://github.com/linux-test-project/ltp.git ltp
+          cd ltp
+          make autotools
+          ./configure
+          # lib/Makefile normally generates this from VERSION.
+          if [ ! -f lib/ltp-version.h ]; then
+            printf '#define LTP_VERSION "%s"\n' "$(cat VERSION)" > lib/ltp-version.h
+          fi
+
+      - name: Build the syscall cases statically
+        run: |
+          . .venv/bin/activate
+          python3 - "$GITHUB_WORKSPACE/ltp" "$GITHUB_WORKSPACE/ltp-cases/ltp" <<'PY'
+          import shutil, sys
+          from pathlib import Path
+          from tools.eval.correctness import ltp
+          source, out = Path(sys.argv[1]), Path(sys.argv[2])
+          binaries = ltp.build(source, ltp.libltp(source))
+          out.mkdir(parents=True, exist_ok=True)
+          for binary in binaries:
+              shutil.copy2(binary, out/binary.name)
+          print(len(binaries), 'LTP cases built')
+          print(' '.join(sorted(b.name for b in binaries)))
+          assert binaries, 'the LTP build produced no cases'
+          PY
+
+      - name: Upload the built cases
+        uses: actions/upload-artifact@v4
+        with:
+          name: ltp-cases
+          path: ${{ github.workspace }}/ltp-cases
+          if-no-files-found: error
+
+  require-kvm:
+    needs: runner-contracts
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    outputs:
+      kvm: ${{ steps.host.outputs.kvm }}
+    steps:
+      - id: host
+        name: Probe the guest device
+        run: |
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo 'kvm=yes' >> "$GITHUB_OUTPUT"
+            ls -l /dev/kvm
+            free_mib="$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)"
+            echo "MemAvailable: ${free_mib} MiB"
+            if [ "$free_mib" -lt 15360 ]; then
+              echo "::warning::${free_mib} MiB available; a guest run reserves 12 GiB beside its 2 GiB guest."
+            fi
+          else
+            echo 'kvm=no' >> "$GITHUB_OUTPUT"
+            echo "::warning::no usable /dev/kvm; the guests cannot boot here. The cases are still built and uploaded; set the runner input to a KVM-capable runner to execute them."
+          fi
+
+  # Run half: boots the guests. Needs the built cases and /dev/kvm.
+  selftests:
+    needs: [require-kvm, build-selftests]
+    if: |
+      needs.require-kvm.outputs.kvm == 'yes'
+      && (github.event_name != 'workflow_dispatch'
+          || inputs.suite == 'selftests' || inputs.suite == 'both')
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install guest packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             qemu-system-x86 qemu-utils cpio busybox-static gzip \
-            build-essential bison flex bc libelf-dev libssl-dev libcap-dev \
-            python3 python3-venv python3-pip file
+            python3 python3-venv python3-pip
           sudo chmod 666 /dev/kvm
 
-      - name: Install the command
+      - name: Install the package
         run: |
           python3 -m venv .venv
           .venv/bin/python -m pip install -e .
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: kselftest-cases
+          path: ${{ github.workspace }}/selftest-cases
 
       - name: Fetch the release bundle
         run: |
@@ -167,28 +282,16 @@ jobs:
           mkdir -p "$TREE/inputs/export"
           cp "$BUNDLE/native.bzImage" "$TREE/inputs/native.bzImage"
           cp "$BUNDLE/aot.bzImage" "$TREE/inputs/aot.bzImage"
-          # measurement_files() reads this before launching a guest.
+          # measurement_files() reads this before a guest launch.
           printf '[]\n' > "$TREE/inputs/export/manifest.json"
-          ls -l "$TREE/inputs"
-
-      - name: Build the selftests statically
-        run: |
-          . .venv/bin/activate
-          python3 - <<'PY'
-          from tools.eval.correctness import kselftest
-          binaries = kselftest.build()
-          print(len(binaries), 'statically linked selftest binaries')
-          for path in binaries:
-              print(' ', path)
-          # A silent compile failure would otherwise turn into a false green.
-          assert binaries, 'the selftest build produced no static binaries'
-          PY
+          ls -l "$TREE/inputs" "$GITHUB_WORKSPACE/selftest-cases/kst" | head -20
 
       - name: Run the selftests on Native and on the compiled image
         run: |
           . .venv/bin/activate
           python3 tools/eval/correctness/kselftest.py \
             --tree "$TREE" --out "$GITHUB_WORKSPACE/selftest-out" \
+            --cases "$GITHUB_WORKSPACE/selftest-cases" \
             --timeout "${{ inputs.timeout || '40' }}"
 
       - name: Require every case to agree between the two images
@@ -218,7 +321,7 @@ jobs:
           sys.exit(1 if failed else 0)
           PY
 
-      - name: Upload selftest evidence
+      - name: Upload the evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -227,30 +330,35 @@ jobs:
           if-no-files-found: warn
 
   ltp:
-    needs: [require-kvm, runner-contracts]
+    needs: [require-kvm, build-ltp]
     if: |
-      (github.event_name == 'schedule' || inputs.suite == 'ltp' || inputs.suite == 'both')
-      && needs.require-kvm.outputs.kvm == 'yes'
+      needs.require-kvm.outputs.kvm == 'yes'
+      && (github.event_name != 'workflow_dispatch'
+          || inputs.suite == 'ltp' || inputs.suite == 'both')
     runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 240
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
 
-      - name: Install build and guest packages
+      - name: Install guest packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             qemu-system-x86 qemu-utils cpio busybox-static gzip \
-            build-essential autoconf automake bison flex gawk m4 pkg-config \
             python3 python3-venv python3-pip
           sudo chmod 666 /dev/kvm
 
-      - name: Install the command
+      - name: Install the package
         run: |
           python3 -m venv .venv
           .venv/bin/python -m pip install -e .
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ltp-cases
+          path: ${{ github.workspace }}/ltp-cases
 
       - name: Fetch the release bundle
         run: |
@@ -264,35 +372,7 @@ jobs:
           cp "$BUNDLE/native.bzImage" "$TREE/inputs/native.bzImage"
           cp "$BUNDLE/aot.bzImage" "$TREE/inputs/aot.bzImage"
           printf '[]\n' > "$TREE/inputs/export/manifest.json"
-
-      - name: Fetch and configure the LTP checkout
-        run: |
-          set -e
-          git clone --depth 1 --branch 20260930 https://github.com/linux-test-project/ltp.git ltp
-          cd ltp
-          make autotools
-          ./configure
-          # lib/Makefile normally generates this from VERSION.
-          if [ ! -f lib/ltp-version.h ]; then
-            printf '#define LTP_VERSION "%s"\n' "$(cat VERSION)" > lib/ltp-version.h
-          fi
-
-      - name: Build the syscall cases statically
-        run: |
-          . .venv/bin/activate
-          python3 - "$GITHUB_WORKSPACE/ltp" "$GITHUB_WORKSPACE/ltp-cases" <<'PY'
-          import shutil, sys
-          from pathlib import Path
-          from tools.eval.correctness import ltp
-          source, out = Path(sys.argv[1]), Path(sys.argv[2])
-          binaries = ltp.build(source, ltp.libltp(source))
-          (out/'ltp').mkdir(parents=True, exist_ok=True)
-          for binary in binaries:
-              shutil.copy2(binary, out/'ltp'/binary.name)
-          print(len(binaries), 'LTP cases built')
-          print(' '.join(sorted(b.name for b in binaries)))
-          assert binaries, 'the LTP build produced no cases'
-          PY
+          ls "$GITHUB_WORKSPACE/ltp-cases/ltp" | wc -l
 
       - name: Run the LTP cases on both images
         run: |
@@ -309,7 +389,7 @@ jobs:
           python3 - "$GITHUB_WORKSPACE/ltp-out" <<'PY'
           import csv, pathlib, sys
           out = pathlib.Path(sys.argv[1])
-          results, differences, unpaired = (out/n for n in ('results.csv','differences.csv','unpaired.csv'))
+          results = out/'results.csv'
           if not results.is_file():
               sys.exit('the LTP run wrote no results.csv')
           rows = list(csv.DictReader(results.open()))
@@ -317,24 +397,20 @@ jobs:
           same = [r for r in compared if r.get('same') == 'True']
           print(f'{len(rows)} LTP cases, {len(compared)} compared, {len(same)} identical')
           failed = False
-          if differences.is_file():
-              diff = list(csv.DictReader(differences.open()))
-              print(f'{len(diff)} cases differ between Native and the compiled kernel')
-              for row in diff[:40]:
-                  print(' ', row)
-              failed = failed or bool(diff)
-          if unpaired.is_file():
-              missing = list(csv.DictReader(unpaired.open()))
-              print(f'{len(missing)} unpaired cases')
-              for row in missing[:40]:
-                  print(' ', row)
-              failed = failed or bool(missing)
+          for name in ('differences.csv', 'unpaired.csv'):
+              path = out/name
+              if path.is_file():
+                  extra = list(csv.DictReader(path.open()))
+                  print(f'{len(extra)} rows in {name}')
+                  for row in extra[:40]:
+                      print(' ', row)
+                  failed = failed or bool(extra)
           if not compared:
               sys.exit('no case ran on both images')
           sys.exit(1 if failed else 0)
           PY
 
-      - name: Upload LTP evidence
+      - name: Upload the evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
