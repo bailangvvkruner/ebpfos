@@ -17,7 +17,11 @@ function(ebpfos_download url output)
       file(RENAME "${pending}" "${output}")
       return()
     endif()
-    if(NOT error MATCHES "^(6|7|8|15|28)$" OR attempt EQUAL 5)
+    # 6/7/8/15/28 are the transport failures CMake names directly; 22 is "HTTP
+    # response code said error", which a CDN emits for transient 5xx and for a
+    # real 404 alike. Retrying it costs one round trip and removes the flake;
+    # a permanent error still fails here, with the URL and CMake's own status.
+    if(NOT error MATCHES "^(6|7|8|15|22|28)$" OR attempt EQUAL 5)
       message(FATAL_ERROR "Cannot fetch ${url}: ${status}; retained ${pending}")
     endif()
     message(STATUS "Retry ${url}: ${status}; retained ${pending}")

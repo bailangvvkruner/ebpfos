@@ -101,7 +101,13 @@ jobs:
       - name: Fetch the release bundle
         run: |
           . .venv/bin/activate
-          ebpfos --bundle "$BUNDLE" fetch
+          # actions/cache restores the bundle into place on a hit, and fetch
+          # refuses an existing destination, so only download on a cache miss.
+          if [ ! -f "$BUNDLE"/manifest.json ]; then
+            ebpfos --bundle "$BUNDLE" fetch
+          else
+            echo "bundle restored from cache"
+          fi
           ebpfos --bundle "$BUNDLE" list --catalog examples/hello/catalog.json --limit 3
 
       - name: Build a real component from the bundle toolchain
@@ -172,7 +178,13 @@ jobs:
       - name: Fetch the release bundle
         run: |
           . .venv/bin/activate
-          ebpfos --bundle "$BUNDLE" fetch
+          # actions/cache restores the bundle into place on a hit, and fetch
+          # refuses an existing destination, so only download on a cache miss.
+          if [ ! -f "$BUNDLE"/manifest.json ]; then
+            ebpfos --bundle "$BUNDLE" fetch
+          else
+            echo "bundle restored from cache"
+          fi
           ebpfos --bundle "$BUNDLE" list --catalog examples/hello/catalog.json --limit 3
 
       - name: Build the hello component
