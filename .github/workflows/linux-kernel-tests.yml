@@ -1,22 +1,31 @@
 name: Linux kernel tests
 
-# The Linux-side test flow: LTP syscall cases and kernel selftests, each case
-# run on the Native image and on the eBPFOS compiled (aot) image and compared.
-# Both need a real KVM guest and the release bundle images, so this workflow is
-# manual (workflow_dispatch) and runs on a KVM-capable self-hosted runner when
-# one is registered; GitHub-hosted runners have no /dev/kvm.
+# The Linux-side test flow, exactly as the project runs it: LTP syscall cases
+# and kernel selftests are built, then every case runs on the Native image and
+# on the eBPFOS compiled (aot) image in a real KVM guest, and the per-case
+# verdicts are compared. Both runners require /dev/kvm and ~15 GiB of free
+# memory (the guest launcher reserves 12 GiB beside its 2 GiB guest), so this
+# workflow targets self-hosted KVM runners and larger runners.
+#
+# GitHub-hosted ubuntu-24.04 runners expose no /dev/kvm, so the KVM half is
+# skipped there with a warning; run it on a runner registered with the `kvm`
+# label, or locally (see docs/testing.md).
 
 on:
   workflow_dispatch:
     inputs:
       suite:
-        description: 'which suite to run'
+        description: which suite to run
         type: choice
         default: selftests
         options: [selftests, ltp, both]
       timeout:
-        description: 'per-case timeout in seconds'
+        description: per-case timeout in seconds
         default: '60'
+  # Nightly on the self-hosted KVM runner, if one is registered. If none is,
+  # these runs queue and are cancelled by the timeout rather than failing CI.
+  schedule:
+    - cron: '41 4 * * *'
 
 permissions:
   contents: read
@@ -25,17 +34,78 @@ concurrency:
   group: linux-kernel-tests-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  BUNDLE: ${{ github.workspace }}/.bundle
+  TREE: ${{ github.workspace }}/tree
+
 jobs:
+  # Cheap host-side gate that runs anywhere: the runners' input handling, the
+  # paired-difference logic, and the dry-run listings.
+  runner-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -e . -r requirements-test.txt
+
+      - name: Compile the runners
+        run: |
+          .venv/bin/python -m py_compile \
+            tools/eval/correctness/ltp.py \
+            tools/eval/correctness/kselftest.py \
+            tools/eval/correctness/widen.py
+          echo "runners compile"
+
+      - name: Paired-difference regression suite
+        run: |
+          . .venv/bin/activate
+          python3 -m pytest -q -p no:tools.eval.function_receipts tests/ltp-arm-pairing
+
+      - name: Dry-run the suite inputs
+        run: |
+          . .venv/bin/activate
+          OPEN="$(mktemp -d)"
+          mkdir -p "$OPEN/ltp" "$OPEN/kst" "$OPEN/tree/inputs/export" "$OPEN/out"
+          : > "$OPEN/ltp/probe"
+          : > "$OPEN/kst/probe"
+          printf '[]\n' > "$OPEN/tree/inputs/export/manifest.json"
+          python3 tools/eval/correctness/ltp.py --dry-run \
+            --tree "$OPEN/tree" --out "$OPEN/out" --cases "$OPEN"
+          python3 tools/eval/correctness/kselftest.py --dry-run \
+            --tree "$OPEN/tree" --out "$OPEN/out" --cases "$OPEN"
+          echo "runners accept a prepared case directory"
+
   require-kvm:
     runs-on: [self-hosted, linux, kvm]
+    timeout-minutes: 10
+    outputs:
+      memory: ${{ steps.host.outputs.memory }}
     steps:
-      - name: Confirm the guest device
+      - id: host
+        name: Confirm the guest device and free memory
         run: |
+          set -e
           ls -l /dev/kvm
           test -r /dev/kvm -a -w /dev/kvm
+          grep -q -w -E 'vmx|svm' /proc/cpuinfo
+          # The guest launcher reserves 12 GiB before starting a 2 GiB guest.
+          free_mib="$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)"
+          echo "MemAvailable: ${free_mib} MiB"
+          if [ "$free_mib" -lt 15360 ]; then
+            echo "memory=short" >> "$GITHUB_OUTPUT"
+            echo "::warning::${free_mib} MiB available; the LTP and selftest runners reserve 12 GiB beside a 2 GiB guest and will wait or fail. Use a runner with at least 16 GiB free."
+          else
+            echo "memory=ok" >> "$GITHUB_OUTPUT"
+          fi
 
   selftests:
-    needs: require-kvm
+    needs: [require-kvm, runner-contracts]
     if: inputs.suite == 'selftests' || inputs.suite == 'both'
     runs-on: [self-hosted, linux, kvm]
     timeout-minutes: 240
@@ -51,9 +121,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang-18 qemu-system-x86 qemu-utils cpio busybox-static \
-            build-essential flex bison bc libelf-dev libssl-dev libcap-dev \
-            python3 python3-venv python3-pip
+            qemu-system-x86 qemu-utils cpio busybox-static gzip \
+            build-essential bison flex bc libelf-dev libssl-dev libcap-dev \
+            python3 python3-venv python3-pip file
+          sudo chmod 666 /dev/kvm
 
       - name: Install the command
         run: |
@@ -63,50 +134,63 @@ jobs:
       - name: Fetch the release bundle
         run: |
           . .venv/bin/activate
-          ebpfos --bundle "$GITHUB_WORKSPACE/.bundle" fetch
+          ebpfos --bundle "$BUNDLE" fetch
 
       - name: Assemble the tree inputs from the bundle
         run: |
-          mkdir -p tree/inputs
-          cp .bundle/native.bzImage tree/inputs/native.bzImage
-          cp .bundle/aot.bzImage tree/inputs/aot.bzImage
-          ls -l tree/inputs
+          set -e
+          mkdir -p "$TREE/inputs/export"
+          cp "$BUNDLE/native.bzImage" "$TREE/inputs/native.bzImage"
+          cp "$BUNDLE/aot.bzImage" "$TREE/inputs/aot.bzImage"
+          # measurement_files() reads this before launching a guest.
+          printf '[]\n' > "$TREE/inputs/export/manifest.json"
+          ls -l "$TREE/inputs"
 
       - name: Build the selftests statically
         run: |
           . .venv/bin/activate
-          python3 tools/eval/correctness/kselftest.py --tree "$GITHUB_WORKSPACE/tree" \
-            --out "$GITHUB_WORKSPACE/selftest-out" --dry-run
+          python3 - <<'PY'
+          from tools.eval.correctness import kselftest
+          binaries = kselftest.build()
+          print(len(binaries), 'statically linked selftest binaries')
+          for path in binaries:
+              print(' ', path)
+          # A silent compile failure would otherwise turn into a false green.
+          assert binaries, 'the selftest build produced no static binaries'
+          PY
 
-      - name: Run the kernel selftests on Native and on the compiled image
+      - name: Run the selftests on Native and on the compiled image
         run: |
           . .venv/bin/activate
           python3 tools/eval/correctness/kselftest.py \
-            --tree "$GITHUB_WORKSPACE/tree" \
-            --out "$GITHUB_WORKSPACE/selftest-out" \
-            --timeout "${{ inputs.timeout }}"
+            --tree "$TREE" --out "$GITHUB_WORKSPACE/selftest-out" \
+            --timeout "${{ inputs.timeout || '40' }}"
 
-      - name: Compare per binary verdicts
+      - name: Require every case to agree between the two images
         if: always()
         run: |
-          python3 - <<'PY'
+          python3 - "$GITHUB_WORKSPACE/selftest-out" <<'PY'
           import csv, pathlib, sys
-          out = pathlib.Path('selftest-out')
-          results = out / 'results.csv'
-          differences = out / 'differences.csv'
+          out = pathlib.Path(sys.argv[1])
+          results = out/'results.csv'
           if not results.is_file():
               sys.exit('the selftest run wrote no results.csv')
           rows = list(csv.DictReader(results.open()))
-          print(f'{len(rows)} selftest binaries compared')
-          for row in rows:
-              print(' ', row)
-          if differences.is_file():
-              diff = list(csv.DictReader(differences.open()))
-              print(f'{len(diff)} differences between Native and compiled images')
-              for row in diff:
-                  print(' ', row)
-              if diff:
-                  sys.exit('selftest verdicts differ between the two images')
+          compared = [r for r in rows if r.get('compared') == 'True']
+          same = [r for r in compared if r.get('same') == 'True']
+          print(f'{len(rows)} selftest binaries, {len(compared)} compared, {len(same)} identical')
+          failed = False
+          for name in ('differences.csv', 'unpaired.csv'):
+              path = out/name
+              if path.is_file():
+                  extra = list(csv.DictReader(path.open()))
+                  print(f'{len(extra)} rows in {name}')
+                  for row in extra[:40]:
+                      print(' ', row)
+                  failed = failed or bool(extra)
+          if not compared:
+              sys.exit('no case ran on both images')
+          sys.exit(1 if failed else 0)
           PY
 
       - name: Upload selftest evidence
@@ -114,11 +198,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kernel-selftest-evidence
-          path: selftest-out
+          path: ${{ github.workspace }}/selftest-out
           if-no-files-found: warn
 
   ltp:
-    needs: require-kvm
+    needs: [require-kvm, runner-contracts]
     if: inputs.suite == 'ltp' || inputs.suite == 'both'
     runs-on: [self-hosted, linux, kvm]
     timeout-minutes: 240
@@ -131,9 +215,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang-18 qemu-system-x86 qemu-utils cpio busybox-static \
-            build-essential autoconf automake pkg-config git \
+            qemu-system-x86 qemu-utils cpio busybox-static gzip \
+            build-essential autoconf automake bison flex gawk m4 pkg-config \
             python3 python3-venv python3-pip
+          sudo chmod 666 /dev/kvm
 
       - name: Install the command
         run: |
@@ -143,50 +228,83 @@ jobs:
       - name: Fetch the release bundle
         run: |
           . .venv/bin/activate
-          ebpfos --bundle "$GITHUB_WORKSPACE/.bundle" fetch
+          ebpfos --bundle "$BUNDLE" fetch
 
       - name: Assemble the tree inputs from the bundle
         run: |
-          mkdir -p tree/inputs
-          cp .bundle/native.bzImage tree/inputs/native.bzImage
-          cp .bundle/aot.bzImage tree/inputs/aot.bzImage
+          set -e
+          mkdir -p "$TREE/inputs/export"
+          cp "$BUNDLE/native.bzImage" "$TREE/inputs/native.bzImage"
+          cp "$BUNDLE/aot.bzImage" "$TREE/inputs/aot.bzImage"
+          printf '[]\n' > "$TREE/inputs/export/manifest.json"
 
-      - name: Fetch the LTP checkout
+      - name: Fetch and configure the LTP checkout
         run: |
-          git clone --depth 1 --branch 20260529 https://github.com/linux-test-project/ltp.git ltp || \
-            git clone --depth 1 https://github.com/linux-test-project/ltp.git ltp
+          set -e
+          git clone --depth 1 --branch 20260930 https://github.com/linux-test-project/ltp.git ltp
+          cd ltp
+          make autotools
+          ./configure
+          # lib/Makefile normally generates this from VERSION.
+          if [ ! -f lib/ltp-version.h ]; then
+            printf '#define LTP_VERSION "%s"\n' "$(cat VERSION)" > lib/ltp-version.h
+          fi
 
-      - name: Run the LTP syscall cases on both images
+      - name: Build the syscall cases statically
+        run: |
+          . .venv/bin/activate
+          python3 - "$GITHUB_WORKSPACE/ltp" "$GITHUB_WORKSPACE/ltp-cases" <<'PY'
+          import shutil, sys
+          from pathlib import Path
+          from tools.eval.correctness import ltp
+          source, out = Path(sys.argv[1]), Path(sys.argv[2])
+          binaries = ltp.build(source, ltp.libltp(source))
+          (out/'ltp').mkdir(parents=True, exist_ok=True)
+          for binary in binaries:
+              shutil.copy2(binary, out/'ltp'/binary.name)
+          print(len(binaries), 'LTP cases built')
+          print(' '.join(sorted(b.name for b in binaries)))
+          assert binaries, 'the LTP build produced no cases'
+          PY
+
+      - name: Run the LTP cases on both images
         run: |
           . .venv/bin/activate
           python3 tools/eval/correctness/ltp.py \
-            --tree "$GITHUB_WORKSPACE/tree" \
-            --out "$GITHUB_WORKSPACE/ltp-out" \
-            --ltp "$GITHUB_WORKSPACE/ltp" \
-            --timeout "${{ inputs.timeout }}"
+            --tree "$TREE" --out "$GITHUB_WORKSPACE/ltp-out" \
+            --cases "$GITHUB_WORKSPACE/ltp-cases" \
+            --timeout "${{ inputs.timeout || '60' }}" \
+            --arms native,aot
 
-      - name: Report agreement
+      - name: Require every case to agree between the two images
         if: always()
         run: |
-          python3 - <<'PY'
+          python3 - "$GITHUB_WORKSPACE/ltp-out" <<'PY'
           import csv, pathlib, sys
-          out = pathlib.Path('ltp-out')
-          results = out / 'results.csv'
-          differences = out / 'differences.csv'
+          out = pathlib.Path(sys.argv[1])
+          results, differences, unpaired = (out/n for n in ('results.csv','differences.csv','unpaired.csv'))
           if not results.is_file():
               sys.exit('the LTP run wrote no results.csv')
           rows = list(csv.DictReader(results.open()))
-          paired = [row for row in rows if row.get('compared') == 'True']
-          print(f'{len(rows)} LTP cases, {len(paired)} compared on both images')
-          for row in paired[:40]:
-              print(' ', row)
+          compared = [r for r in rows if r.get('compared') == 'True']
+          same = [r for r in compared if r.get('same') == 'True']
+          print(f'{len(rows)} LTP cases, {len(compared)} compared, {len(same)} identical')
+          failed = False
           if differences.is_file():
               diff = list(csv.DictReader(differences.open()))
-              print(f'{len(diff)} cases differ between Native and compiled kernels')
-              for row in diff:
+              print(f'{len(diff)} cases differ between Native and the compiled kernel')
+              for row in diff[:40]:
                   print(' ', row)
-              if diff:
-                  sys.exit('LTP verdicts differ between the two images')
+              failed = failed or bool(diff)
+          if unpaired.is_file():
+              missing = list(csv.DictReader(unpaired.open()))
+              print(f'{len(missing)} unpaired cases')
+              for row in missing[:40]:
+                  print(' ', row)
+              failed = failed or bool(missing)
+          if not compared:
+              sys.exit('no case ran on both images')
+          sys.exit(1 if failed else 0)
           PY
 
       - name: Upload LTP evidence
@@ -194,5 +312,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ltp-evidence
-          path: ltp-out
+          path: ${{ github.workspace }}/ltp-out
           if-no-files-found: warn

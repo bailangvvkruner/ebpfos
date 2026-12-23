@@ -185,7 +185,7 @@ def main():
     # /proc/config.gz and then /boot/config-<release>, and the guest has
     # neither. The tree's own config is the running kernel's config, so it is
     # supplied under the release the tree records, plus /proc/config.gz.
-    files = {'etc/passwd': passwd, 'etc/group': group}
+    files = {'etc/passwd': [passwd], 'etc/group': group}
     config = tree/'build'/'.config'
     release = tree/'build'/'include'/'config'/'kernel.release'
     if config.is_file() and release.is_file():
