@@ -133,25 +133,28 @@ jobs:
           from pathlib import Path
           from tools.eval.correctness import kselftest
 
+          # The recorded correctness run covers 125 binaries, drawn from a wider
+          # target set that was derived from that run's result list; those CSVs
+          # are experiment data and are not in this tree, so the build here uses
+          # the runner's own TARGETS (19 suites). Its count is reported, never
+          # assumed, so a reader can see what actually ran.
           binaries = kselftest.build()
+          built = {kselftest.label(p).split('__', 1)[0] for p in binaries}
           print(len(binaries), 'statically linked selftest binaries')
-          built = {kselftest.label(p).split('__')[0] for p in binaries}
-          print('targets with no binary:', ' '.join(t for t in kselftest.TARGETS if t not in built) or 'none')
+          silent = [t for t in kselftest.TARGETS if t not in built]
+          print('targets with no binary:', ' '.join(silent) or 'none')
 
-          # build() hides each target's output, so a failed case only shows up as
-          # a smaller count. Rebuild the silent targets with the output shown, so
-          # a dropped case cannot read as a healthy build.
-          for target in kselftest.TARGETS:
-              if target in built:
-                  continue
+          # build() hides each target's output, so a dropped case only shows up as
+          # a smaller count. Rebuild the silent targets with the output shown.
+          for target in silent:
               print(f'--- target {target}: rebuilding with output ---')
               done = subprocess.run(
                   ['make', '-C', 'kernel/tools/testing/selftests', f'TARGETS={target}',
                    f'O={kselftest.SCRATCH}', f'KHDR_INCLUDES=-I{kselftest.HEADERS}/usr/include',
                    'EXTRA_CFLAGS=-static', 'LDFLAGS=-static', '-j4'],
                   capture_output=True, text=True)
-              print(done.stdout[-4000:])
-              print(done.stderr[-8000:], file=sys.stderr)
+              print(done.stdout[-3000:])
+              print(done.stderr[-6000:], file=sys.stderr)
 
           binaries = kselftest.collect()
           out = Path('selftest-cases/kst').resolve()
