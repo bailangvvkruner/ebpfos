@@ -1,0 +1,227 @@
+{
+  "item": "W2",
+  "inputs": "/workspaces/wk-inputs/w2",
+  "image": "/workspaces/v-inputs/l1/bzImage",
+  "image_scope": "V L1 image including trusted binding support; module fixtures only",
+  "compiler": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+  "loader_sources": [
+    "runtime/link/image_link.c",
+    "runtime/link/entry_bpf.c"
+  ],
+  "frames": "LLVM stack-size-section, decoded by llvm-readelf-18 and matched to load-time BTF func_info",
+  "libbpf": "/var/tmp/ebpfos-wk/w1/libbpf/libbpf.a",
+  "test": "EBPFOS_IMAGE_LINK_INPUTS=/workspaces/wk-inputs/w2 /workspaces/wk-inputs/w1/venv/bin/python -m pytest --guest --kernel-image=/workspaces/v-inputs/l1/bzImage --guest-results=results/wk-w2/kvm06 runtime/tests/test_image_link_kvm.py",
+  "whole_image_complete": true,
+  "host_test": "make test PYTHON=/workspaces/wk-inputs/w1/venv/bin/python",
+  "host_test_raw": "results/wk-w2/make-test.log.gz",
+  "source_integration": {
+    "inputs": "/workspaces/wk-inputs/w2-source",
+    "kernel_base": "76d86bdc9",
+    "kernel_overlay": "kernel/ebpfos/function_native_context.h",
+    "image": "/workspaces/wk-inputs/w2-source/bzImage",
+    "scope": "actual core seq_putc; unmodified bsearch source built as a separate native module version for callback execution",
+    "compiler_entry_mode": "--trusted-entry; one program per component entry; no verifier test maps",
+    "native_boundary": "trusted callx uses original native callback ABI and source/compiler context trust; verified and pure binding restrictions unchanged",
+    "whole_image_dependencies": [
+      "P C4 native entry ABI"
+    ],
+    "remaining_WK_work": "whole-image component intake, native-import preparation and the complete transaction; these are WK integration work",
+    "kernel_patch_commit": "44aa3c117bb0ec933f04016c356a164ec50c5fa8",
+    "host_test_raw": "results/wk-w2-source/make-test-02.log.gz",
+    "component_status": "V L2 partition and entry packaging code is now available; consuming its whole-image output is WK integration work",
+    "module_makefile": "obj-m := image_source_fixture.o\nimage_source_fixture-y := image_source_probe.o image_source_bsearch.o\nCFLAGS_image_source_bsearch.o += -Dbsearch=image_source_bsearch -fno-inline -fpatchable-function-entry=5,0\n"
+  },
+  "unfinished_external_items": [
+    "P C4: sixth argument and aggregate native entry ABI"
+  ],
+  "source_imports": {
+    "inputs": "/workspaces/wk-inputs/w2-imports",
+    "recipe": "/workspaces/wk-inputs/w2-imports/recipe.json",
+    "source_ir": "/workspaces/canonical/20261006-2d3e88d9f/linked-ir.bc",
+    "image": "/workspaces/wk-inputs/w2-source/bzImage",
+    "target": "seq_put_decimal_ull_width",
+    "scope": "focused core Linux source function; manually selected component for KVM; full catalog orchestration is host tested, not whole-image execution",
+    "native_imports": [
+      "strlen",
+      "num_to_str"
+    ],
+    "native_data_binding": "existing ebpfos-native-kernel-globals pass",
+    "packaging": "existing V native-component --ir",
+    "raw": "results/wk-w2-imports",
+    "timing": "whole observer loop includes expected-output formatting and buffer comparison; not isolated native/eBPF call cost",
+    "prepared_inputs": "/workspaces/wk-inputs/w2-imports/release",
+    "host_test_raw": "results/wk-w2-imports/make-test.log.gz",
+    "focused_test_raw": "results/wk-w2-imports/import-final-focused-04.log.gz"
+  },
+  "source_image_build": {
+    "source": "/workspaces/wk-inputs/w2-current/kernel-source",
+    "kernel_commit": "c28339f096669611f32854076591aae479447054",
+    "inputs": "/workspaces/wk-inputs/w2-current",
+    "build": "/var/tmp/ebpfos-wk/w2-current/kernel",
+    "command": "PAHOLE=/workspaces/canonical/20261006-2d3e88d9f/native-encoder/pahole python3 tools/compiler.py whole-kernel build-source-image SOURCE CONFIG BUILD INPUTS",
+    "raw": "results/wk-w2-current-build",
+    "scope": "matching native image and full-LTO IR; focused source executes in KVM. Whole-image compilation is prepared; complete transaction execution remains pending.",
+    "source_execution_raw": "results/wk-w2-current-build/source-kvm",
+    "compiler_recipe": "/workspaces/wk-inputs/w2-current/recipe.json",
+    "native_stack_budget": "CONFIG_BPF_STACK_SHIFT=13",
+    "codegen": "/workspaces/wk-inputs/w2-current/compiler/bpf-codegen; shared production LLVM 18.1.3 backend with compiler frame records",
+    "host_test_raw": "results/wk-w2-current-build/make-test-02.log.gz"
+  },
+  "native_target_preparation": {
+    "inputs": "/workspaces/wk-inputs/w2-exact",
+    "source_ir": "/workspaces/wk-inputs/w2-exact/linked-ir.bc",
+    "image_btf": "/workspaces/wk-inputs/w2-exact/vmlinux.btf",
+    "encoder": "/var/tmp/ebpfos-wk/pahole/pahole",
+    "encoder_patches": [
+      "canonical native-encoder/applied.patch",
+      "tools/componentizer/native_set/pahole-linkage-name.patch"
+    ],
+    "llvm_pass": "tools/componentizer/whole_kernel/native_linkage_names.cpp",
+    "scope": "exact native ELF names remain distinct; source KVM executes and restores; whole-source build and complete transaction pending",
+    "raw": "results/wk-w2-current-build",
+    "host_tests": "results/wk-w2-current-build/make-test-exact.log.gz",
+    "entry_abi": "entries whose actual LLVM register interface differs from C debug types remain native as whole components",
+    "encoder_test": "real two-translation-unit LTO executable with distinct native symbols sharing one source spelling"
+  },
+  "source_btf_codegen": {
+    "inputs": "/workspaces/wk-inputs/w2-enum",
+    "recipe": "/workspaces/wk-inputs/w2-enum/recipe.json",
+    "codegen": "/workspaces/wk-inputs/w2-enum/bpf-codegen",
+    "upstream_target": "LLVM 18.1.3 BPF; stock five-register argument ABI",
+    "patch": "tools/componentizer/whole_kernel/llvm_bpf/enum-forward.patch",
+    "standalone_header": "unused private config header removed as in native-abi.patch; native ABI changes not applied",
+    "observed_failure": "whole-link-02 rejects a forward enum emitted with size zero before entry publication",
+    "scope": "full source recompiles; KVM loads the formerly rejected forward enum and operation-table components; next failure is native pointer forward-type compatibility before publication",
+    "raw": "results/wk-w2-current-build",
+    "host_tests": "results/wk-w2-current-build/make-test-enum-02.log.gz",
+    "entry_loader": "/workspaces/wk-inputs/w2-enum/image-link",
+    "native_tables": "in-place entry replacement retains native table addresses; unused table-version marker maps are not created",
+    "automatic_build": "CMake auto source preparation also applies enum-forward.patch; built and regression tested"
+  },
+  "native_pointer_matching": {
+    "source": "kernel/tools/lib/bpf/libbpf.c",
+    "loader": "/workspaces/wk-inputs/w2-ksym/image-link",
+    "rule": "use existing exact type matcher when coarse kinds reject native variable or function imports; forward declarations match only named pointer targets of the right struct or union kind",
+    "scope": "KVM advances past both native pointer failure sites; full publication pending",
+    "raw": "results/wk-w2-current-build/whole-link-06",
+    "kernel_tools_commit": "716ecfa6da782f860955b2b92e88889ddd49c2b6",
+    "host_tests": "results/wk-w2-current-build/make-test-ksym.log.gz"
+  },
+  "compiler_operations": {
+    "packager": "/workspaces/wk-inputs/w2-inline/native-component",
+    "recipe": "/workspaces/wk-inputs/w2-inline/recipe.json",
+    "rule": "run upstream AlwaysInliner before component cuts; compiler-generated operations remain in the source body",
+    "scope": "full source recompiles and KVM loads past previously missing instruction helper; next failure is native cold-text section layout before publication",
+    "raw": "results/wk-w2-current-build",
+    "host_tests": "results/wk-w2-current-build/make-test-inline.log.gz"
+  },
+  "source_sections": {
+    "packager": "/workspaces/wk-inputs/w2-text/native-component",
+    "recipe": "/workspaces/wk-inputs/w2-parallel/recipe.json",
+    "rule": "ordinary compiled member bodies explicitly use BPF .text; native section prefixes do not split call relocations",
+    "jobs": 4,
+    "scope": "parallel source preparation succeeds and KVM loads past cold-text relocation; next failure is immutable array map ownership before publication",
+    "raw": "results/wk-w2-current-build",
+    "host_tests": "results/wk-w2-current-build/make-test-parallel.log.gz"
+  },
+  "readonly_source": {
+    "inputs": "/workspaces/wk-inputs/w2-readonly",
+    "kernel_base": "e22a4e48169b8eb5de59610270925aca1e3adc2f",
+    "kernel_overlay": "/workspaces/wk-inputs/w2-readonly/kernel-overlay.patch",
+    "recipe": "/workspaces/wk-inputs/w2-readonly/recipe.json",
+    "source_compiler": "/workspaces/wk-inputs/w2-enum/bpf-codegen-auto",
+    "map_rule": "frozen untyped array maps carry no typed ownership facts and may be shared by component entries",
+    "loader_files": "raise file allowance for preparation; restore original allowance before workload exec",
+    "raw": "results/wk-w2-current-build/whole-link-09 and whole-link-10",
+    "scope": "native arm boots and runs BusyBox; linked arm resolves shared immutable maps and descriptor pressure but stops on original C versus public kfunc argument mismatch before publication"
+  },
+  "complete_native_encoder": {
+    "binary": "/workspaces/wk-inputs/w2-native-encoder/pahole",
+    "patch_order": [
+      "pahole-static-storage.patch",
+      "pahole-native-abi.patch",
+      "pahole-linkage-name.patch"
+    ],
+    "focused_tests": "results/wk-w2-current-build/encoder-focused-complete.log"
+  },
+  "trusted_native_calls": {
+    "inputs": "/workspaces/wk-inputs/w2-native-calls",
+    "recipe": "/workspaces/wk-inputs/w2-native-calls/recipe.json",
+    "source_image": "matching native image and full-LTO IR from the read-only source base plus preserved overlay",
+    "kernel_overlay": "/workspaces/wk-inputs/w2-native-calls/kernel-overlay.patch",
+    "libbpf_patch": "/workspaces/wk-inputs/w2-native-calls/libbpf.patch",
+    "native_signature": "trusted-only scalar ABI matching accepts full retained C prototypes for helpers with public implicit arguments",
+    "call_resolution": "trusted C calls retain their supplied arguments and original callee; verified programs retain public helper specialization",
+    "regression": "runtime/tests/test_native_call_types.py",
+    "raw": "results/wk-w2-current-build/whole-link-11",
+    "scope": "native boot and BusyBox pass; complete linked preparation clears original helper ABI mismatch then stops on a no-return C subprogram missing a final eBPF boundary before publication",
+    "host_tests": "results/wk-w2-current-build/make-test-native-calls.log"
+  },
+  "source_boundaries": {
+    "inputs": "/workspaces/wk-inputs/w2-unreachable",
+    "recipe": "/workspaces/wk-inputs/w2-unreachable/recipe.json",
+    "kernel_image": "same native image and source IR as trusted_native_calls",
+    "backend_patch": "tools/componentizer/whole_kernel/llvm_bpf/unreachable-exit.patch",
+    "rule": "after instruction selection give terminal unreachable IR blocks an eBPF exit before frame lowering; no source execution path gains a check; llvm.trap lowering is unchanged",
+    "regression": "tools/componentizer/whole_kernel/test_unreachable_exit.py",
+    "tests": "results/wk-w2-current-build/unreachable-after-regression-02.log",
+    "scope": "full compilation succeeds; KVM accepts the repaired subprogram boundary then rejects trusted entry replacement under the no-return return-hook restriction before publication",
+    "host_tests": "results/wk-w2-current-build/make-test-unreachable.log"
+  },
+  "noreturn_entries": {
+    "inputs": "/workspaces/wk-inputs/w2-noreturn",
+    "kernel_patch": "/workspaces/wk-inputs/w2-noreturn/noreturn.patch",
+    "recipe": "/workspaces/wk-inputs/w2-noreturn/recipe.json",
+    "rule": "trusted source entry replacement preserves the native no-return contract and installs no return hook; verified replacement and return hooks retain the existing restriction",
+    "scope": "native boot and BusyBox pass; all objects load; full entry transaction returns EPROTOTYPE before publication",
+    "raw": "results/wk-w2-current-build/whole-link-13"
+  },
+  "entry_abi": {
+    "inputs": "/workspaces/wk-inputs/w2-entry-abi",
+    "kernel_commit": "7f25ebc4eb9b75d2a6768da76f1b297c1670f341",
+    "kernel_overlay": "/workspaces/wk-inputs/w2-entry-abi/kernel-overlay.patch",
+    "recipe": "/workspaces/wk-inputs/w2-entry-abi/recipe.json",
+    "scope": "all objects load; single full entry link rejects bpf_obj_drop because the public BPF prototype omits its metadata argument",
+    "raw": "results/wk-w2-current-build/whole-link-14"
+  },
+  "native_prototype": {
+    "inputs": "/workspaces/wk-inputs/w2-native-prototype",
+    "kernel_commit": "d3ac1da5b8daf35b977f21e9b391d8ebcfb1b2b2",
+    "kernel_overlay": "/workspaces/wk-inputs/w2-native-prototype/kernel-overlay.patch",
+    "recipe": "/workspaces/wk-inputs/w2-native-prototype/recipe.json",
+    "rule": "shared retained C-prototype lookup for native calls and trusted entry attachment; implicit-argument trusted exports compare scalar C conventions and retain context and argument requirements; ordinary public BPF types are unchanged",
+    "regression": "runtime/tests/test_native_kfunc_proto.py",
+    "regression_raw": "results/wk-w2-current-build/native-kfunc-proto-test-02.log",
+    "scope": "native boot and BusyBox pass; all objects load; full entry link clears implicit-argument helper mismatch and then rejects c_start.16707 before publication",
+    "host_tests": "results/wk-w2-current-build/make-test-native-prototype-02.log",
+    "raw": "results/wk-w2-current-build/whole-link-15",
+    "next_entry_failure": "c_start.16707 retains the original console-list mutex transfer annotation; verified-summary gate currently rejects that trusted source export"
+  },
+  "trusted_context": {
+    "inputs": "/workspaces/wk-inputs/w2-context",
+    "kernel_commit": "11a101e08056755e3d3b90bc5122ea3d7ea77321",
+    "kernel_overlay": "/workspaces/wk-inputs/w2-context/kernel-overlay.patch",
+    "recipe": "/workspaces/wk-inputs/w2-context/recipe.json",
+    "rule": "trusted unmodified source retains original Linux context transfers under source/compiler trust; context annotations remain and do not establish verified summaries; verified exports keep existing requirements",
+    "scope": "full entry transaction publishes every prepared entry; BusyBox matches native Linux; all entries restored",
+    "raw": "results/wk-w2-current-build/whole-link-16",
+    "host_tests": "results/wk-w2-current-build/make-test-context.log"
+  },
+  "completion": {
+    "kernel_commit": "d1cb4b20aec446408b4648090350a32e4fc9080d",
+    "parent_commit": "360666d7a0ecb8360d2370d95fce500470c28ada",
+    "kvm": "results/wk-w2-current-build/whole-link-16",
+    "source_catalog_members": 22678,
+    "verified_members": 0,
+    "trusted_members": 2640,
+    "native_members": 20038,
+    "published_entries": 2639,
+    "restored_entries": 2639
+  },
+  "milestone_census": {
+    "command": "EBPFOS_LIBBPF_ARCHIVE=/workspaces/wk-inputs/w2-context/census-libbpf.a python3 -m tools.eval run --kernel-build /workspaces/wk-inputs/w2-context/census-kernel --bpf-cpu v4 --verifier-scope A --verifier-scope B --verifier-scope C --verifier-scope D --verifier-scope E --verifier-scope F --jobs 4 --load-jobs 2 --guest-jobs 1 --batch-size 128 --retain-build",
+    "raw": "results/wk-20261029T024158Z",
+    "scope": "separate canonical source compiler/verifier census; running",
+    "recovery_command": "EBPFOS_LIBBPF_ARCHIVE=/workspaces/wk-inputs/w2-context/census-libbpf.a python3 -m tools.eval run --resume-compilation results/wk-20261029T024158Z --kernel-build /workspaces/wk-inputs/w2-context/census-kernel --bpf-cpu v4 --verifier-scope A --verifier-scope B --verifier-scope C --verifier-scope D --verifier-scope E --verifier-scope F --jobs 4 --load-jobs 2 --guest-jobs 1 --batch-size 128 --retain-build"
+  }
+}

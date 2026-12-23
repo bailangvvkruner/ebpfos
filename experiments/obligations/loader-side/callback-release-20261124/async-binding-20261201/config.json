@@ -1,0 +1,108 @@
+{
+  "jobs": [
+    {
+      "image": "native",
+      "job": 2540,
+      "trial": "1796091143227341182",
+      "receipt": "/workspaces/store/queue/job-2540/trials/1796091143227341182/receipt.json",
+      "command": [
+        "prlimit",
+        "--as=12884901888",
+        "--",
+        "python3",
+        "experiments/obligations/loader-side/callback-release-20261124/async-binding-20261201/read.py",
+        "--image",
+        "native",
+        "--out",
+        "/workspaces/store/trees/edit-loop-native/raw/async-binding-20261201/native"
+      ],
+      "lane": "USECASE",
+      "group": "kvm",
+      "memory_reference_gib": 12.0,
+      "address_space_limit_bytes": 12884901888,
+      "cli_dry_run": 0,
+      "source_commit": "7cc9b3d3fb",
+      "host_only": true,
+      "new_guest": false,
+      "new_compilation": false,
+      "out": "/workspaces/store/trees/edit-loop-native/raw/async-binding-20261201/native"
+    },
+    {
+      "image": "aot",
+      "job": 2541,
+      "trial": "1796091144110103322",
+      "receipt": "/workspaces/store/queue/job-2541/trials/1796091144110103322/receipt.json",
+      "command": [
+        "prlimit",
+        "--as=12884901888",
+        "--",
+        "python3",
+        "experiments/obligations/loader-side/callback-release-20261124/async-binding-20261201/read.py",
+        "--image",
+        "aot",
+        "--out",
+        "/workspaces/store/trees/edit-loop-native/raw/async-binding-20261201/aot"
+      ],
+      "lane": "USECASE",
+      "group": "kvm",
+      "memory_reference_gib": 12.0,
+      "address_space_limit_bytes": 12884901888,
+      "cli_dry_run": 0,
+      "source_commit": "7cc9b3d3fb",
+      "host_only": true,
+      "new_guest": false,
+      "new_compilation": false,
+      "out": "/workspaces/store/trees/edit-loop-native/raw/async-binding-20261201/aot"
+    }
+  ],
+  "results_pending": false,
+  "worker_cc_ld_ar_lines": 0,
+  "actual_results": [
+    {
+      "image": "native",
+      "job": 2540,
+      "trial": "1796091143227341182",
+      "returncode": 0,
+      "started": "2026-12-01T02:12:23.938784530Z",
+      "ended": "2026-12-01T02:12:31.110983916Z",
+      "elapsed_seconds": 7.172199,
+      "worker_compilation_lines": {
+        "CC": 0,
+        "LD": 0,
+        "AR": 0
+      },
+      "worker_sha256": "e7b919d3567efbb41900eb01b6cf96f2c402da5807a769e686b4e1ae1a622b19"
+    },
+    {
+      "image": "aot",
+      "job": 2541,
+      "trial": "1796091144110103322",
+      "returncode": 0,
+      "started": "2026-12-01T02:12:24.700378950Z",
+      "ended": "2026-12-01T02:12:35.457696607Z",
+      "elapsed_seconds": 10.757318,
+      "worker_compilation_lines": {
+        "CC": 0,
+        "LD": 0,
+        "AR": 0
+      },
+      "worker_sha256": "582d39f69f84870f029648565f79fe78c6462ff2ef260506c5e0ecd8fa80a586"
+    }
+  ],
+  "focus_repair_results": [
+    {
+      "image": "native",
+      "old_missing": 0,
+      "old_indirect": 10,
+      "extent_indirect": 10
+    },
+    {
+      "image": "aot",
+      "old_missing": 1386,
+      "old_indirect": 6,
+      "extent_indirect": 10
+    }
+  ],
+  "delivered_result_commit": "0aec0cfb2c",
+  "capture_correction_commit": "0aec0cfb2c"
+}

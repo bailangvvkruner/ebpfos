@@ -1,0 +1,112 @@
+{
+  "question": "Prompt item9 host-only analyses; census2547 report already published05812a534f",
+  "jobs": [
+    {
+      "mode": "kernel-changes",
+      "command": [
+        "python3",
+        "experiments/measure/paper-host-analyses-20261122/report.py",
+        "kernel-changes",
+        "--out",
+        "experiments/measure/paper-host-analyses-20261122/kernel-changes"
+      ],
+      "group": "light",
+      "priority": 5,
+      "memory_gib": 4,
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-paper-host-kernel-changes-20261122.log",
+      "status": "host reader completed",
+      "job": 1958,
+      "trial": "1795343842496661390",
+      "returncode": 0,
+      "worker_counts": {
+        "CC": 0,
+        "LD": 0,
+        "AR": 0
+      }
+    },
+    {
+      "mode": "added-definitions",
+      "command": [
+        "python3",
+        "experiments/measure/paper-host-analyses-20261122/report.py",
+        "added-definitions",
+        "--out",
+        "experiments/measure/paper-host-analyses-20261122/added-definitions"
+      ],
+      "group": "light",
+      "priority": 5,
+      "memory_gib": 4,
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-paper-host-added-definitions-20261122.log",
+      "status": "host reader completed",
+      "job": 1959,
+      "trial": "1795343843330789879",
+      "returncode": 0,
+      "worker_counts": {
+        "CC": 0,
+        "LD": 0,
+        "AR": 0
+      }
+    },
+    {
+      "mode": "live-failures",
+      "command": [
+        "python3",
+        "experiments/measure/paper-host-analyses-20261122/report.py",
+        "live-failures",
+        "--out",
+        "experiments/measure/paper-host-analyses-20261122/live-failures"
+      ],
+      "group": "light",
+      "priority": 5,
+      "memory_gib": 4,
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-paper-host-live-failures-20261122.log",
+      "status": "host reader completed",
+      "job": 1957,
+      "trial": "1795343645079807803",
+      "returncode": 0,
+      "worker_counts": {
+        "CC": 0,
+        "LD": 0,
+        "AR": 0
+      }
+    },
+    {
+      "mode": "disassembly",
+      "command": [
+        "python3",
+        "experiments/measure/paper-host-analyses-20261122/report.py",
+        "disassembly",
+        "--out",
+        "experiments/measure/paper-host-analyses-20261122/disassembly"
+      ],
+      "group": "light",
+      "priority": 0,
+      "memory_gib": 4,
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-paper-host-disassembly-20261122.log",
+      "status": "completed after04restore; static inventory only",
+      "submission_note": "negative priority -1 was rejected by pueue before a task/request was created; use0",
+      "queue_history": [
+        {
+          "job": 1960,
+          "trial": "1795343844185210447",
+          "status": "Killed before marker; orphanPGID644881 TERM confirmed absent; wait metadata moved to raw/paper-host-disassembly1960-before-path-correction-20261122; no disassembly executed"
+        }
+      ],
+      "job": 1961,
+      "trial": "1795344004645204640",
+      "raw": "/workspaces/store/trees/edit-loop-native/raw/paper-host-disassembly-20261122",
+      "returncode": 0,
+      "worker_counts": {
+        "CC": 0,
+        "LD": 0,
+        "AR": 0
+      }
+    }
+  ],
+  "scope": "No guest or build. Git diff/show without checkout. Disassembly waits for04 restored marker; real-application/isolation jobs keep priority.",
+  "correction": "1955/1956 outputs retained in raw/paper-host-before-initializer-correction-20261122: shared C-span scanner included an alignment-decorated data initializer; exclude assignment heads and keep identical-body rename candidates apart. Rerun only these two readers, no guest/build."
+}

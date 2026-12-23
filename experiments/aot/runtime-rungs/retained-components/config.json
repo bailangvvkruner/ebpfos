@@ -1,0 +1,318 @@
+{
+  "question": "Use retained per-root compiler products in the existing runtime component compiler, preserving private members and holder entry bindings without Source extraction/lowering replay.",
+  "intake": "Existing component_link/link.cpp --units --compiled-units TSV schema, or direct UNITS compilation.json through the same runtime intake",
+  "runtime": "runtime/link/image_source.py:compile_components",
+  "commands": "results/link-rung1-retained-components/host-input-command.json and results/link-rung1-retained-components/kvm-cache-members-input-command.json",
+  "identities": "results/link-rung1-retained-components/cache-member-inputs.json",
+  "guest_memory_mib": 2048,
+  "scope": "Retained component intake, emitted membership, real load/export and native/linked execution. Full-cohort L1 publication remains failed.",
+  "manifest_commands": "results/link-unit-manifest-intake/{host-command.json,kvm-command.json}",
+  "manifest_environment": "results/link-unit-manifest-intake/environment.json",
+  "repaired_qualification": {
+    "native": "/workspaces/nums-inputs/build/repaired-native",
+    "recipe": "/workspaces/nums-inputs/repaired-components.json",
+    "tools": "results/link-nums-runtime-repair/catalog/tools.json",
+    "raw": "results/link-nums-runtime-repair/catalog",
+    "scope": "Same-agent repair and measurement disclosed. Focused retained-intake controls pass; full runtime unaccepted.",
+    "retired_preparation": "/workspaces/nums-inputs/build/repaired-prepared",
+    "preparation_rebuild": "/workspaces/nums-inputs/build/runtime-component-control/rebuild/retired-repaired-prepared/README.md"
+  },
+  "catalog_memory_repair": {
+    "raw": "results/link-nums-runtime-repair/catalog-memory",
+    "incident": "spark-manage47f76637",
+    "scope": "Full catalog passes after streaming repair; host/KVM and complete fixture equality pass. Full runtime/live still pending. Same agent repairs and measures.",
+    "streaming_raw": "results/link-nums-runtime-repair/catalog-stream"
+  },
+  "native_entry_diagnostic": {
+    "raw": "results/link-nums-runtime-repair/native-entry-control",
+    "scope": "Finite Native2 global-entry publication fails-2 after trusted load; full runtime and AOT remain separate."
+  },
+  "runtime_task_view": {
+    "native": "/workspaces/nums-inputs/build/runtime-native",
+    "configuration": "/workspaces/LIVEAOT-inputs/kernel.config",
+    "source_modules": "/workspaces/nums-inputs/build/runtime-native/source-modules.json",
+    "source_output": "/workspaces/nums-inputs/build/runtime-compiled",
+    "reader": "/workspaces/nums-inputs/build/runtime-reader-static",
+    "catalog_command": "results/link-nums-runtime-repair/runtime-catalog/planned-discover-command.json",
+    "focused_raw": "results/link-nums-runtime-repair/syscall-bindings",
+    "scope": "Matching runtime-only cohort; Source pipeline and full catalog pass. Runtime composition active; full transaction and six-number publication pending. Same agent repairs and will measure; canonical Native49/AOT51 unchanged.",
+    "focused_runtime_config": "/workspaces/nums-inputs/build/runtime-syscall-control/config.json",
+    "focused_runtime_receipt": "results/link-nums-runtime-repair/syscall-bindings/runner-kvm/linked/tiers.json.gz",
+    "composition_recipe": "/workspaces/nums-inputs/runtime-components.json",
+    "catalog": "/workspaces/nums-inputs/build/runtime-catalog/catalog.json",
+    "workload_config": "/workspaces/nums-inputs/runtime-run.json",
+    "workload_preparation_receipt": "results/link-nums-runtime-repair/runtime-components/workload-recipe.json",
+    "measurement_config": "/workspaces/nums-inputs/runtime-native1-measure.json",
+    "measurement_resume_plan": "results/link-nums-runtime-repair/runtime-components/measurement-resume-plan.json",
+    "measurement_inventories": [
+      "/workspaces/nums-inputs/build/runtime-measure-inventory/0/functions.tsv",
+      "/workspaces/nums-inputs/build/runtime-measure-inventory/1/functions.tsv",
+      "/workspaces/nums-inputs/build/runtime-measure-inventory/2/functions.tsv"
+    ],
+    "measurement_inventory_receipt": "results/link-nums-runtime-repair/runtime-measure-inventory/measurement-input-correction.json",
+    "scalar_input_repair": {
+      "commit": "4b417af8e0",
+      "raw": "results/link-nums-runtime-repair/runtime-components/opaque-abi",
+      "retry": "results/link-nums-runtime-repair/runtime-components/scalar-repair-retry.json",
+      "scope": "Actual retained ABI failure repaired; focused host/KVM export and compiled execution pass. Complete composition retry active; runtime publication/restoration and measurement pending; MEASURE runs the one command."
+    },
+    "incremental_llvm_linker": {
+      "raw": "results/link-nums-runtime-repair/runtime-components/large-type-control",
+      "artifact": "results/link-nums-runtime-repair/runtime-components/large-type-control/qualified-linker-candidate.txt",
+      "scope": "Qualified host/KVM and exact actual-unit IR/call-graph parity pass; full matching-input composition active with retained LLVM Linker state. Full runtime and same-agent standard measurement pending.",
+      "commit": "bc87972be7",
+      "retry": "results/link-nums-runtime-repair/runtime-components/incremental-retry.json"
+    },
+    "inlined_member_receipts": {
+      "raw": "results/link-nums-runtime-repair/runtime-components/inline-members",
+      "failure": "results/link-nums-runtime-repair/runtime-components/failed-package-20261103/failure.json",
+      "scope": "Focused host and real Native1 KVM pass. Complete composition, runtime publication/restoration and same-agent measurement pending."
+    },
+    "durable_runtime_tools": "results/link-nums-runtime-repair/runtime-components/durable-runtime-tools.json",
+    "composition_retry": "results/link-nums-runtime-repair/runtime-components/durable-tools-retry.json",
+    "selected_member_retention": {
+      "raw": "results/link-nums-runtime-repair/runtime-components/member-retention",
+      "failure": "results/link-nums-runtime-repair/runtime-components/failed-member-retention-20261103/failure.json",
+      "scope": "Focused host and real Native1 KVM pass. Complete matching runtime and same-agent measurement pending."
+    }
+  },
+  "runtime_takeover_20261103": {
+    "owner": "LINK",
+    "measurement_owner": "MEASURE",
+    "aot_live_owner": "LIVE",
+    "raw": "results/link-runtime-takeover-20261103/debug-cu",
+    "recipe": "/workspaces/nums-inputs/runtime-components.json",
+    "kernel": "/workspaces/nums-inputs/build/runtime-native/native.bzImage",
+    "scope": "Cross-compile-unit debug rebasing qualified on host and KVM. Complete matching runtime publication, workload parity and restoration remain pending."
+  },
+  "same_run_component_resume": {
+    "raw": "results/link-runtime-takeover-20261103/resume",
+    "runtime": "runtime/link/image_source.py:compile_components(resume=True)",
+    "completion": "component-*/result.json, atomically published after compiler results and object retention",
+    "recipe": "/workspaces/nums-inputs/runtime-components.json",
+    "scope": "Explicit continuation of unchanged inputs and compiler recipe; missing objects are rebuilt. Lost predecessor has no terminal receipt. Full runtime publication/parity/restoration remain pending.",
+    "later_interruption": "results/link-runtime-takeover-20261103/resume/interrupted-retry-20261103T2242/interruption.json",
+    "scratch_limit_gb": 15,
+    "scratch_cleanup": "Existing per-component and TemporaryDirectory cleanup on job exit; preserve all other lanes' scratch"
+  },
+  "per_component_memory_check": {
+    "raw": "results/link-runtime-takeover-20261103/resource-20261104T0442",
+    "minimum_available_gib": 12,
+    "helper": "tools.kvm_guest.wait_for_guest_memory(minimum=12)",
+    "intake": "runtime/link/image_source.py:compile_one",
+    "scope": "Same operator prerequisite sampled before each actual component compile; completed results reuse without a compiler or memory wait. No memory reservation and no claim that later peer growth cannot cause OOM.",
+    "follow_up": {
+      "raw": "results/link-runtime-takeover-20261103/resource-20261104T072455",
+      "returncode": 1,
+      "scope": "Same unchanged inputs and compiler tools. Completed retained components survive; a later linker receives SIGKILL before a complete runtime plan. Exact successor retired; parent ended and own scratch absent. Global OOM counters alone do not identify a victim. Full runtime KVM publication/parity/restoration remain pending."
+    }
+  },
+  "retained_unit_memory_diagnostic": {
+    "raw": "results/link-runtime-takeover-20261103/memory-reader",
+    "scope": "Host compiler resource diagnostic only; allocator candidate removed after byte-identical output and negligible RSS change; no production compiler change, new test node, runtime or coverage claim. Rebuildable own scratch cleaned after jobs ended."
+  },
+  "complete_selected_module_move": {
+    "raw": "results/link-runtime-takeover-20261103/context-reader",
+    "diagnostic_inputs": "results/link-runtime-takeover-20261103/context-reader/retained-comparison-inputs.json",
+    "qualified_tool": {
+      "binary": "/workspaces/nums-inputs/build/runtime-tools/522c65250114b0218c43dd9ffb80fdb5505f03f4c7916d8d3a41dee8e32c7df7/component_link-link-c87d2db51d",
+      "sha256": "a6aafe30a1d6ed792d39b7421a8dd6d8e83a528150297f65585d2918d73a527a",
+      "kvm_receipt": "/workspaces/repository/results/link-runtime-takeover-20261103/context-reader/kvm-status.json",
+      "note": "KVM rebuilt from the same move-module source with current shared dependencies; earlier diagnostic binary remains separately retained"
+    },
+    "scope": "Finite RSS comparison plus focused host and KVM qualification; no whole-rung memory bound or complete runtime claim."
+  },
+  "finite_retained_transaction": {
+    "raw": "results/link-runtime-takeover-20261103/resident-control",
+    "config": "/workspaces/nums-inputs/build/runtime-component-control/run.json",
+    "kernel": "/workspaces/nums-inputs/build/runtime-native/native.bzImage",
+    "memory_mib": 2048,
+    "scope": "Verified retained-body loads, kernel-rule publication, synchronous detach receipt and native workload parity; no complete runtime acceptance."
+  },
+  "operator_disk_recovery": {
+    "raw": "results/link-runtime-takeover-20261103/disk-recovery-20261104",
+    "removed_outputs": [
+      "/workspaces/nums-inputs/build/runtime-compiled",
+      "/workspaces/nums-inputs/build/runtime-components",
+      "/workspaces/nums-inputs/build/runtime-catalog"
+    ],
+    "net_available_gain_bytes": 36026695680,
+    "rebuild": "/workspaces/nums-inputs/build/runtime-component-control/rebuild/",
+    "complete_runtime": "Held; deleted products require rebuilding after rung3/rung4 terminal A receipts or coordinator second-machine instruction."
+  },
+  "finite_optional_features_20261104": {
+    "raw": "results/link-runtime-finite-state-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-finite-state",
+    "native": "/workspaces/nums-inputs/build/runtime-native",
+    "compiler": "/workspaces/asm-inputs/build/rung2-compiler-global-types",
+    "guest_memory_mib": 2048,
+    "state_run": "/workspaces/nums-inputs/build/runtime-finite-state/leaf-run.json",
+    "scope": "Optional fresh-image feature input repaired. Actual state body loads after verifier rejection/trusted retry; publication fails because this ordinary Native1 entry has no patch location. No complete runtime, new native-entry mechanism or measurement."
+  },
+  "historical_link_root_retirement_20261104": {
+    "expanded_root": "/workspaces/link-inputs",
+    "expanded_allocated_before": 5275418624,
+    "expanded_allocated_after": 8192,
+    "archive": "/workspaces/nums-inputs/build/retired-link-inputs-20261104.tar.gz",
+    "archive_allocated_bytes": 1402146816,
+    "allocation_reduction_bytes": 3873263616,
+    "raw": "results/link-input-retirement-20261104",
+    "path_bytes": "retired-inputs-20261104.csv",
+    "restore_note": "/workspaces/nums-inputs/build/runtime-component-control/rebuild/retired-link-inputs.md",
+    "scope": "Historical LINK expanded inputs only. Current matching Native1 inputs remain retained. No complete runtime or heavy stage started."
+  },
+  "finite_stateful_syscall_20261104": {
+    "raw": "results/link-runtime-closure-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-finite-closure",
+    "kernel_image": "/workspaces/nums-inputs/build/runtime-native/native.bzImage",
+    "native_image": "/workspaces/nums-inputs/build/runtime-native/native.vmlinux",
+    "source": "/workspaces/nums-inputs/build/runtime-native/linked-ir.bc",
+    "compiler": "/workspaces/asm-inputs/build/rung2-compiler-global-types",
+    "workload": "runtime/measure/low_level_workload.c file-mask",
+    "run": "/workspaces/nums-inputs/build/runtime-finite-closure/syscall-file-mask-run.json",
+    "finite_component": "/workspaces/nums-inputs/build/runtime-finite-closure/syscall-finite-catalog.json",
+    "guest_memory_mib": 2048,
+    "scope": "Original state-writing syscall compiles, verifier rejects native bytes, trusted load/JIT and kernel-rule publication/detach succeed with native functional parity. Complete runtime and sibling inline holders remain unqualified."
+  },
+  "prepared_input_reuse_20261104": {
+    "raw": "results/link-runtime-prepared-intake-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-prepared-intake",
+    "source_bundle": "/workspaces/nums-inputs/build/runtime-component-control/bundle",
+    "matching_run": "/workspaces/nums-inputs/build/runtime-prepared-intake/matching-run.json",
+    "native1_rule_header": "/workspaces/nums-inputs/build/runtime-prepared-intake/native1-sdk/linux/bpf_kernel_rule.h",
+    "guest_memory_mib": 2048,
+    "scope": "Prefer frozen prepared objects after original outputs change/disappear; transparent gzip ELF metadata; finite actual verified/trusted load plus native parity and detach on matching Native1 rule ABI. Complete runtime remains held."
+  },
+  "transaction_reprepare_20261104": {
+    "raw": "results/link-runtime-reprepare-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-reprepare",
+    "run": "/workspaces/nums-inputs/build/runtime-reprepare/run.json",
+    "guest_memory_mib": 2048,
+    "scope": "Repeated retained-object staging after producer replacement/retirement; finite mixed-tier Native1 load/publication/parity/detach, not complete runtime."
+  },
+  "optional_frame_sentinel_20261104": {
+    "raw": "results/link-runtime-frame-sentinel-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-optional-frames",
+    "run": "/workspaces/nums-inputs/build/runtime-optional-frames/run.json",
+    "guest_memory_mib": 2048,
+    "scope": "Omit absent legacy-frame sentinel from guest files; keep it in the actual load plan. Finite matching Native1 runtime only."
+  },
+  "dead_debug_memory_diagnostic_20261104": {
+    "raw": "results/link-runtime-debug-memory-20261104",
+    "source": "/workspaces/nums-inputs/build/runtime-finite-closure/syscall-compiled/0/lowered.bc",
+    "control": "verify",
+    "candidate": "strip-dead-debug-info,verify",
+    "scope": "Host artifact diagnostic only; no peak-memory, KVM or runtime admission claim. No compiler/recipe change retained."
+  },
+  "retained_replay_bundle_20261104": {
+    "raw": "results/link-runtime-replay-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-replay",
+    "config": "/workspaces/nums-inputs/build/runtime-replay/replay.json",
+    "run": "/workspaces/nums-inputs/build/runtime-replay/run.json",
+    "guest_memory_mib": 2048,
+    "scope": "Replay delegates final bundling to existing runtime image preparer; actual finite selected-body loading/publication/parity/detach, host-only nonempty sidecar and empty-plan controls. Not complete runtime."
+  },
+  "global_entry_native1_20261104": {
+    "raw": "results/link-runtime-global-entry-20261104",
+    "run": "/workspaces/nums-inputs/build/runtime-global-entry/run.json",
+    "guest_memory_mib": 2048,
+    "mechanism": "entry_link",
+    "keep_native": false,
+    "scope": "Actual global publication fails ENOENT after successful body load. Previous kernel_rule syscall passes remain separate; no global workload/restoration acceptance."
+  },
+  "retired_repaired_preparation_20261104": {
+    "raw": "results/link-retired-cohort-inputs-20261104",
+    "path": "/workspaces/nums-inputs/build/repaired-prepared",
+    "retained_metadata": "/workspaces/nums-inputs/build/runtime-component-control/rebuild/retired-repaired-prepared",
+    "net_owned_allocation_reduction_bytes": 15567523840,
+    "observed_available_gain_bytes": 15579230208,
+    "scope": "Owned obsolete repaired-native preparation output retired; current runtime-native and finite inputs preserved. Original lowered units retained, rebuild needed before old preparation receipts can be reused. No runtime execution or coverage claim."
+  },
+  "finite_ftrace_callable_20261104": {
+    "raw": "results/link-runtime-ftrace-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-ftrace",
+    "config": "/workspaces/nums-inputs/build/runtime-ftrace/initramfs-run.json",
+    "guest_memory_mib": 2048,
+    "mechanism": "entry_link",
+    "keep_native": false,
+    "scope": "Separate retained matching SECTION native/IR capture; selected callable component only, trusted load succeeds, publication EPROTOTYPE; no full holder closure or actual Source invocation/restoration acceptance."
+  },
+  "release_partial_source_module_20261104": {
+    "raw": "results/link-module-release-20261104",
+    "host_case": "tests/compiler/cases/tools__componentizer__whole_kernel__test-function-units.test",
+    "kvm_case": "runtime/tests/test_section_metadata_kvm.py::test_in_place_guest_import_closure_executes_compiled_callees",
+    "kernel_image": "/workspaces/nums-inputs/build/runtime-native/native.bzImage",
+    "exporter": "/workspaces/nums-inputs/build/exporter/image_export",
+    "codegen": "/workspaces/asm-inputs/build/rung2-compiler-global-types/bpf-codegen",
+    "scope": "Release original LLVM module after partial-selection clone; existing host and retained Native1 private-callee KVM checks only. No peak-memory bound, global publication or complete runtime acceptance."
+  },
+  "exception_decoder_global_repair_20261104": {
+    "raw": "results/link-exception-decoder-20261104",
+    "controller": "experiments/aot/runtime-rungs/retained-components/continue_runtime.py",
+    "inputs": "/workspaces/nums-inputs/build/runtime-native-ftrace",
+    "kernel_repair": "28d294236",
+    "first_instruction_koperation_repair": "05a9c680c",
+    "followup_raw": "results/link-kop-first-decoder-20261104",
+    "guest_memory_mib": 2048,
+    "keep_native": false,
+    "scope": "Actual decoder host control, including first-instruction KOperation metadata, and fresh matching native/Source capture. Repeated global sequence execution/entry-byte restoration and state publication/native parity/detach pass. Operator authorizes the sole complete continuation without the test lock after 12GiB memory preflight; no complete acceptance or measurement yet."
+  },
+  "retired_resume_recipe_20261105": {
+    "raw": "results/link-runtime-legacy-recipe-20261105",
+    "complete_raw": "results/link-kop-first-decoder-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-native-ftrace",
+    "guest_memory_mib": 2048,
+    "scope": "Discard the retired lower-level resume recipe field; normal compilation and finite global KVM publication/restoration pass. Complete Source/catalog pass; full component composition retry active without the test lock, with 12GiB preflight. No complete acceptance or measurement."
+  },
+  "compiled_bpf_code_model_20261105": {
+    "raw": "results/link-runtime-code-model-20261105",
+    "complete_raw": "results/link-kop-first-decoder-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-native-ftrace",
+    "guest_kernel": "/workspaces/nums-inputs/build/runtime-native/native.bzImage",
+    "guest_memory_mib": 2048,
+    "scope": "Canonicalize inherited native Code Model flags for compiled BPF units. Actual failed component composes; existing host and private-callee KVM checks pass. Complete retry active, no full acceptance or measurement."
+  },
+  "packed_runtime_delivery_20261105": {
+    "raw": "results/link-runtime-packed-delivery-20261105",
+    "complete_composition_raw": "results/link-kop-first-decoder-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-native-ftrace",
+    "producer_plan": "/workspaces/nums-inputs/build/runtime-native-ftrace/full-composed/image.tsv",
+    "producer_files": "/workspaces/nums-inputs/build/runtime-native-ftrace/full-composed/files.json",
+    "guest_memory_mib": 2048,
+    "scope": "Existing packed-object route and producer delivery manifest; focused host and finite matching global KVM pass. Complete composition passes; packed full guest next fails on missing extern DATASEC membership before publication. No coverage measurement or complete runtime acceptance."
+  },
+  "native_extern_sections_20261105": {
+    "raw": "results/link-runtime-extern-sections-20261105",
+    "host": "tools/eval/whole_image/test_component_census.py::test_component_object_keeps_entries_and_private_members",
+    "kvm": "runtime/tests/test_section_metadata_kvm.py::test_in_place_guest_import_closure_executes_compiled_callees",
+    "kernel": "/workspaces/nums-inputs/build/runtime-native/native.bzImage",
+    "guest_memory_mib": 2048,
+    "actual_linux_probe": "results/link-runtime-extern-sections-20261105/linux-probe",
+    "actual_linux_kernel": "/workspaces/nums-inputs/build/runtime-native-ftrace/native.bzImage",
+    "scope": "Generic native extern section normalization passes focused retained-component host/KVM execution and the actual failing Linux component's trusted JIT export in the matching ftrace guest. Complete matching ftrace runtime awaits recomposition with the corrected packager."
+  },
+  "retained_helper_closure_20261105": {
+    "raw": "results/link-runtime-global-helpers-20261105",
+    "prior_full_transaction": "results/link-runtime-extern-sections-20261105/full",
+    "source_member_probe": "native_calibrate_tsc",
+    "matching_inputs": "/workspaces/nums-inputs/build/runtime-native-ftrace",
+    "host": "tools/eval/whole_image/test_component_census.py::test_component_object_keeps_entries_and_private_members",
+    "kvm": "runtime/tests/test_section_metadata_kvm.py::test_in_place_guest_import_closure_executes_compiled_callees",
+    "scope": "Reachable global helper definitions and native declaration prototypes survive final packaging. Focused host/KVM execution and actual Linux holders' JIT export pass. Complete matching runtime publication remains pending."
+  },
+  "native1_ftrace_global_probe_20261104": {
+    "raw": "results/link-native1-ftrace-20261104",
+    "inputs": "/workspaces/nums-inputs/build/runtime-native-ftrace",
+    "source_tree": "/workspaces/nums-inputs/build/runtime-source-ftrace",
+    "native_config": "/workspaces/nums-inputs/build/runtime-native-ftrace/kernel.config",
+    "source_modules": "/workspaces/nums-inputs/build/runtime-native-ftrace/source-modules.json",
+    "finite_compile": "/workspaces/nums-inputs/build/runtime-native-ftrace/finite-compiled/compilation.json",
+    "finite_composition": "/workspaces/nums-inputs/build/runtime-native-ftrace/finite-compose.json",
+    "global_function_check": "results/link-native1-ftrace-20261104/sequence-kvm-config.json",
+    "state_recipe": "/workspaces/nums-inputs/build/runtime-native-ftrace/state-run.json",
+    "guest_memory_mib": 2048,
+    "keep_native": false,
+    "kernel_build_repair": "3ed558e8ec7111f78560099c6a0def8c252660da",
+    "scope": "Native1-derived minimal ftrace cohort, matching native/Source inputs. Native boot and observer work; trivial libbpf BPF probe fails -524 with extable mismatch before Source load/publication. No complete runtime acceptance or measurement; deleted decoder discrimination not restored."
+  }
+}

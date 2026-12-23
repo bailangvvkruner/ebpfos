@@ -1,0 +1,37 @@
+{
+  "item": "W4",
+  "scope": "Run every lowerable function below the native C entries under one source image transaction; retain each unlowerable function and attached private copy with its reason",
+  "new_koperations": "none",
+  "native_entry_policy": "Unlowerable entries including do_syscall_64 remain native as whole functions; noinstr and unpatchable functions keep their component attachments",
+  "completion": "merged, make test passes, real KVM execution of the lowerable path functions, and complete native-reason list",
+  "path_roots": [
+    "do_syscall_64",
+    "__switch_to",
+    "do_user_addr_fault"
+  ],
+  "inputs": "/workspaces/wk-inputs/w4-paths",
+  "source_catalog": "/workspaces/compfix-inputs/l2/image/catalog.json",
+  "workloads": "experiments/wk-whole-kernel/w4/workloads.json",
+  "native_functions_command": "python3 -m runtime.link.image_native --source /workspaces/wk-inputs/w4-paths/import-trusted --out NATIVE_CSV_DIRECTORY --raw RAW_DIRECTORY",
+  "previous_source_run": "results/wk-20261027T160117Z",
+  "compiler_fix": "tools/componentizer/whole_kernel/private_parameter_abi.h",
+  "rebuilt_image": "/workspaces/wk-inputs/w4-paths/import-trusted",
+  "execution_status": "complete: merged code, final make test pass, full source KVM transaction with matching C-path outputs and restoration",
+  "trusted_recursion_kernel": {
+    "source": "/workspaces/wk-inputs/w4-paths/kernel-source",
+    "build": "/var/tmp/ebpfos-wk/w4-kernel",
+    "config": "/workspaces/wk-inputs/w2-context/kernel.config",
+    "LLVM": "-18",
+    "pahole": "/workspaces/wk-inputs/w2-native-encoder/pahole",
+    "LD": "ld.lld-18 --threads=2",
+    "jobs": 4
+  },
+  "compiled_source": "/workspaces/wk-inputs/w4-paths/symbol-image",
+  "final_target_resolver": "/workspaces/wk-inputs/w4-paths/native-targets-imports",
+  "final_image_btf": "/workspaces/wk-inputs/w4-paths/recursive-kernel/vmlinux.btf",
+  "rebuild_symbol_class": "p.lift.*",
+  "execution_raw": "results/wk-w4-import-paths",
+  "final_make_test": "results/wk-w4-trusted-recursion/make-test-final.log",
+  "native_function_list": "experiments/wk-whole-kernel/w4/native-functions",
+  "census_status": "prior milestone census still active; no duplicate reader or unfinished-result publication"
+}

@@ -1,0 +1,45 @@
+{
+  "question": "Emit BTF line records only for actual BPF instruction boundaries while retaining compiler-only address liveness.",
+  "backend": "/workspaces/asm-inputs/build/native-local-base/bpf-codegen-native-lines-v6",
+  "backend_sha256": "14cafa4f78b1f0696804665d8b840bedc70b4d77b29780714bb42137d3b12c39",
+  "baseline": "/workspaces/TEST-inputs/frame-transfer-20261101T034927Z",
+  "actual_input": "/workspaces/TEST-inputs/rung1-v5-line-info-failure/load.bc",
+  "actual_options": [
+    "-mtriple=bpf",
+    "-mcpu=v4",
+    "-filetype=obj",
+    "-stack-size-section",
+    "--aot-pool-namespace=0_10731"
+  ],
+  "actual_object": "/workspaces/asm-inputs/build/native-local-base/line-info/program.o",
+  "actual_comparison": "results/test-20261101T041304Z/",
+  "actual_metadata": "results/asm/native-line-info-v6/actual-metadata.json",
+  "kernel": "/workspaces/VERIFIER-inputs/rung1-current/native.bzImage",
+  "kernel_version": "Linux 7.1.8+ #49 SMP PREEMPT Sun Nov 1 00:35:04 UTC 2026",
+  "guest": {
+    "acceleration": "KVM",
+    "cpu": "host",
+    "memory_mib": 2048
+  },
+  "exporter": "/workspaces/VERIFIER-inputs/rung1-current/exporter/image_export",
+  "native": "/workspaces/VERIFIER-inputs/rung1-current/native.o",
+  "focused_unit_command": "WK_NATIVE_SEQUENCE_CODEGEN=/workspaces/asm-inputs/build/native-local-base/bpf-codegen-native-lines-v6 python3 -m pytest -q --noconftest tools/componentizer/whole_kernel/test_native_sequences.py tools/componentizer/whole_kernel/test_native_sequence_inputs.py",
+  "focused_kvm_command": "python3 /workspaces/asm-inputs/build/native-local-base/check-native-lines-kvm.py",
+  "raw": "results/asm/native-line-info-v6-kvm/",
+  "body_invoked": false,
+  "full_continuation": "IMAGE sole full bind/export/B; retained Native49 Source/preparation, no replay",
+  "completed_rung1": {
+    "native": "/workspaces/VERIFIER-inputs/rung1-current/native.bzImage",
+    "native_object": "/workspaces/VERIFIER-inputs/rung1-current/native.o",
+    "aot": "/workspaces/VERIFIER-inputs/rung1-current/aot-inputs/aot.bzImage",
+    "manifest": "/workspaces/VERIFIER-inputs/rung1-current/aot-inputs/full-export-line-info/manifest.json",
+    "backend": "/workspaces/IMAGE-inputs/build/frame-memory-bpf-codegen-14cafa4f78b1f069",
+    "backend_sha256": "14cafa4f78b1f0696804665d8b840bedc70b4d77b29780714bb42137d3b12c39",
+    "owner": 1908264,
+    "raw": "results/rung1-minimal/native49-frame-memory",
+    "boot": "results/rung1-minimal/native49-frame-memory/function-check/boot-01-minimal/",
+    "comparison": "results/rung1-minimal/native49-frame-memory/function-check/boot-01-minimal/comparison.csv",
+    "scope": "Complete rung1 A and configured finite B workloads pass; native49/AOT51. Network disabled in this rung; no all-path proof.",
+    "continuation_returncode": 0
+  }
+}

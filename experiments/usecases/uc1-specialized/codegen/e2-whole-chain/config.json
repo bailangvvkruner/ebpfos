@@ -1,0 +1,21 @@
+{
+  "question": "E2 automatic private pread-chain specialization against stock",
+  "root": "__x64_sys_pread64",
+  "assumption": {
+    "function": "vfs_read",
+    "argument": 0,
+    "field": "file.f_op",
+    "byte_offset": 8,
+    "value": "shmem_file_operations",
+    "scope": "all reached files in the selected pread64 chain",
+    "lifetime": "long-lived tmpfs descriptor; restore before filesystem assumption changes"
+  },
+  "generator": "tools/componentizer/component_link/version_object.cpp",
+  "paired_boots_planned": 5,
+  "source_profile": "Isolation configuration Native, Clang/LLD18, shared persistent tree",
+  "source_snapshot": "inputs/linked-ir.preopt.bc",
+  "generated_root": "__x64_sys_pread64",
+  "speedup": "stock elapsed / specialized elapsed",
+  "admission": "trusted; normal verifier rejected unreachable instructions",
+  "performance": "not measured"
+}

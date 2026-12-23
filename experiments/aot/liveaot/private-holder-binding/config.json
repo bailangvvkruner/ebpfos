@@ -1,0 +1,40 @@
+{
+  "question": "Compose private Source bodies into their holders using original compiler ABI facts and actual native BTF boundaries without dropping a compile root.",
+  "source_modules": [
+    "tools/aot/census.py",
+    "kernel/kernel/ebpfos/function_entry_calls.h",
+    "kernel/kernel/ebpfos/function_entries.c",
+    "tools/aot/rung.py"
+  ],
+  "control": "tools/aot/test_census.py::test_retained_package_closes_new_source_providers",
+  "raw": "results/live-aot-rung1-repaired/noinstr-holder-repair",
+  "kernel_compile_output": "/var/tmp/live-core-noinstr-79ug1vxy/function_entries.o",
+  "kernel_execution": "pending; frozen Native2/AOT4 and Source7 captures predate this change",
+  "rung_control": "tools/aot/test_rung.py::test_source_rebuild_keeps_one_cohort_and_valid_tool_cache",
+  "full_native2_receipts": "results/live-aot-native2-holder-intake-20261103",
+  "provider_index_reuse": {
+    "raw": "results/live-scope/scoped-rung2-recorded/provider-index-reuse",
+    "host": "existing retained-source-provider modes and actual constant-data override fixture",
+    "kvm": "runtime/tests/test_section_metadata_kvm.py::test_source_constant_pools_reach_the_image_link",
+    "result": "PASS40.17s; native/JIT/export rc0;shared index unchanged;no per-root provider JSON",
+    "modules": [
+      "tools/aot/census.py",
+      "tools/aot/census_unit.cpp",
+      "tools/aot/source_imports.h",
+      "tools/aot/source_imports.cpp"
+    ]
+  },
+  "native_facts_reuse": {
+    "modules": [
+      "tools/componentizer/btf_type_pass.cpp",
+      "tools/componentizer/component_link/native_readonly_bodies.h"
+    ],
+    "host_control": "existing component_link/test_atomic_rcu_regions.cpp sourceContracts",
+    "runtime_control": "runtime/tests/test_section_metadata_kvm.py::test_header_layout_refresh_keeps_current_native_fields",
+    "raw": "results/live-scope/scoped-rung1/native-facts-reuse",
+    "status": "qualified; both owned and borrowed facts import1 and verified kernel-context native parity4096 pass",
+    "kernel": "/workspaces/LIVEAOT-inputs/native.bzImage",
+    "guest_memory_mib": 2048,
+    "source9_compiler": "frozen published2904; unchanged"
+  }
+}

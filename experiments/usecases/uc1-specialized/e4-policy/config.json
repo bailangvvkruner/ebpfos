@@ -1,0 +1,7 @@
+{
+  "fio_url": "https://brick.kernel.dk/snaps/fio-3.36.tar.gz",
+  "repetitions": 5,
+  "file_mib": 256,
+  "stride_bytes": 65536,
+  "read_bytes": 4096
+}

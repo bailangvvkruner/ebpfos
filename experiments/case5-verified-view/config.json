@@ -1,0 +1,51 @@
+{
+  "question": "Case study5: verified kernel view for an untrusted container",
+  "tree": "/workspaces/store/trees/edit-loop-native",
+  "frozen_commit": "a9fb3c7c94",
+  "kernel": "7538567c23e20a0480e3e0b4777359f5983dd5f4",
+  "raw": "/workspaces/store/trees/edit-loop-native/raw/case5-resume-20261119",
+  "plan": "experiments/case5-verified-view/plan.md",
+  "reuse": "tools/eval/scopes/runner.py and runtime/link/image_link.c",
+  "arms": [
+    "native",
+    "verified-view",
+    "trusted-service"
+  ],
+  "benchmark_settings": "unchanged; inherited plan",
+  "status": "table analysis complete; dynamic execution and new verification unmeasured",
+  "blocked_claims": [
+    "frozen-image guest execution on will",
+    "all reached kernel functions verified for the selected container",
+    "historical exploit positive control"
+  ],
+  "next_work": "Complete will post1100 census using its actual a8b5e8dcc Native identity; compare with phobos1802 without hiding corpus change; then case5 guests",
+  "retained_tables_job": 956,
+  "retained_tables_status": "success; four historical static tables summarized in parallel; no guest",
+  "retained_tables_summary": "retained-paths-956-summary.json",
+  "new_verified_definitions": null,
+  "published_comparison_job": 957,
+  "published_comparison_source": "d72e12dfc2",
+  "published_comparison_table": "experiments/measure/rungs/04-isolation/2026-11-19-06/stages/verification.csv",
+  "published_comparison_status": "success; historical names only; graph not remeasured; no guest",
+  "published_comparison_summary": "published-957-summary.json",
+  "graph_observation_jobs": [
+    958,
+    959
+  ],
+  "graph_diagnostic_status": "success on retained pre-freeze image; no census join or guest",
+  "graph_summary": "graph-959-summary.json",
+  "frozen_native_preparation": {
+    "kernel": "7538567c23e20a0480e3e0b4777359f5983dd5f4",
+    "target": "native",
+    "mode": "incremental replacement in the sole shared tree",
+    "unit_recompilation": false,
+    "reason": "The later case5 assignment requires guest execution on will; the former verify-only lane placement is superseded for this case. Kernel/compiler sources remain frozen.",
+    "dry_run": "/workspaces/.state/notes/KOPS/case5-frozen-native-dry-run-20261119.log",
+    "status": "cancelled before submission by coordinator 2026-11-19 06:39 reassignment; no job was created"
+  },
+  "kops_task": "1502/1802 raw drop analysis published; post1100 will census1101 running, then case5 guest arms when executable",
+  "current_priority": "During the cut Native build, prepare the next census table analysis; preserve the census1502 cohort and separate the checker, definition corpus, graph and compiled-image observations",
+  "current_writeup": "experiments/case5-verified-view/census1802-analysis.md",
+  "current_writeup_inputs": "experiments/case5-verified-view/census1502-config.json",
+  "orchestration_record": "/workspaces/store/trees/edit-loop-native/raw/release-configuration-records-20261130/experiments/case5-verified-view/config.json"
+}

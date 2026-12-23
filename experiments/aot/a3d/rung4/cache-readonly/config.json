@@ -1,0 +1,39 @@
+{
+  "question": "Can the offline cache reuse warm data and emit real cold outputs without publishing new cache payloads?",
+  "policy": "EBPFOS_WK_CACHE_POLICY=read-only",
+  "raw": "results/rung4-isolation/full-source/cache-readonly",
+  "kernel": "/workspaces/VERIFIER-inputs/rung1-current/native.bzImage",
+  "exporter": "/workspaces/IMAGE-inputs/build/exporter-current/image_export",
+  "kernel_sha256": "3d855e976a2a05f65fb58673d6e3102e2fc20b2766ac595d648286d03e22110f",
+  "exporter_sha256": "9c9b6b55c50380fc8ca97e6264cad2d19bb97580f070104fd4465ed3518a2877",
+  "host": "results/rung4-isolation/full-source/cache-readonly/host-status.json",
+  "kvm": "results/rung4-isolation/full-source/cache-readonly/kvm-status.json",
+  "superseded_logging_override": "07e44e8b934f02f8ef9397a1fe9291c2d0ab2c4a",
+  "scope": "Cache policy and fixed verifier/JIT controls only; corrected rung4 Source/A/B and its verified comparison remain pending.",
+  "lossless_compaction": "results/rung4-isolation/full-source/source-cache-staging-headroom.json",
+  "compaction_input": "results/rung4-isolation/full-source/native-entry-metadata-recovery/original-source/cache-metrics.json.gz",
+  "completed_backend_copies": "results/rung4-isolation/full-source/original-bytecode-copy-retirement.jsonl",
+  "terminal_source_copy_retirement": {
+    "receipt": "results/rung4-isolation/full-source/original-bytecode-copy-retirement.jsonl",
+    "utc": "2026-11-04T07:59:41.981694+00:00",
+    "allocated_bytes_released": 6276587520,
+    "scope": "Only completed Source original emission copies after terminal Source0. All source.bc, lowered.bc and logs retained; production census reads those IR inputs and regenerates packaged program.o separately."
+  },
+  "completed_kbuild_intermediates": "results/rung4-isolation/full-source/completed-kbuild-intermediate-retirement.json",
+  "completed_source_ir_archives": [
+    {
+      "receipt": "results/rung4-isolation/full-source/completed-source-ir-retirement-20261104T110756Z.json",
+      "archive": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/completed-source-ir-20261104T110756Z.tar.xz",
+      "sha256": "2879d16772c9aba1740b1c14a8b5c0f1e45d16db28fef1ba7cc1089376a9e075",
+      "restore_command": [
+        "tar",
+        "--extract",
+        "--file",
+        "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/completed-source-ir-20261104T110756Z.tar.xz",
+        "--directory",
+        "/workspaces/rung1-inputs/build/rung4-source-aot/build"
+      ],
+      "scope": "Only Source original/lowered IR and prepared/source.bc for completed fresh emission units. Source0 inputs are immutable. Current import providers and later binding use retained load.bc; all load.bc/program.o/compiled.o/providers/receipts/logs/queued-unit IR remain. Restore archive before any full census stage1 retry; no Source replay needed."
+    }
+  ]
+}

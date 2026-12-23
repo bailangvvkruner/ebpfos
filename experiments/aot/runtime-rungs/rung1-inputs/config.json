@@ -1,0 +1,27 @@
+{
+  "question": "Can the complete configured rung input reach the existing runtime loader without changing workload disks, and can its descriptor demand be reserved without sysctl?",
+  "old_native": "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched/native.bzImage",
+  "old_compiled_inputs": "/var/tmp/IMAGE/function-check-resumed/test_rung_source_compiles_and_0/build/prepared",
+  "native_runtime_inputs": "/workspaces/link-inputs/rung1-native",
+  "new_native": "Linux 7.1.8+ #7 SMP PREEMPT, 2026-11-01 00:15:58 UTC",
+  "compiler": "Ubuntu Clang/LLVM/LLD 18.1.3; configured original Source products use the existing IMAGE frozen producer and UNITS unit/cache implementation",
+  "runtime_plan": "/workspaces/link-inputs/rung1-runtime/image/image.tsv",
+  "shared_source_cache": "/var/tmp/ebpfos-source-cache",
+  "new_source_compiler": "/workspaces/UNITS-inputs/compiler",
+  "new_source_output": "/workspaces/link-inputs/build/source-units",
+  "raw": "results/link-rung1-runtime",
+  "commands": {
+    "preserved-drive-command": "results/link-rung1-runtime/preserved-drive-command.json",
+    "descriptor-unit-command": "results/link-rung1-runtime/descriptor-unit-command.json",
+    "native-profile-run-command": "results/link-rung1-runtime/native-profile-run-command.json",
+    "native-build-command": "results/link-rung1-runtime/native-build-command.json",
+    "source-units-compile-command": "results/link-rung1-runtime/source-units-compile-command.json",
+    "source_resume": "results/link-rung1-runtime/source-resume-command.json",
+    "interrupted_runtime_retry": "results/link-rung1-runtime/fd-retention-command.json",
+    "next_native49_runtime": "results/link-rung1-runtime/native49-runtime-pending-command.json"
+  },
+  "limits": "Complete original runtime attempt fails EMFILE before publication. Native descriptor control opens ordinary descriptors, not BPF bodies. Refreshed Source was interrupted for memory; the repaired-loader complete-input retry lost terminal status during interruption. Neither establishes complete admission. Reuse the active matching Native49 Source/preparation; its runtime transaction is not started.",
+  "next_matching_inputs": "/workspaces/VERIFIER-inputs/rung1-current",
+  "next_source_output": "/var/tmp/VERIFIER-rung1-current/compiled",
+  "next_runtime_config": "/workspaces/link-inputs/rung1-runtime/native49.json"
+}

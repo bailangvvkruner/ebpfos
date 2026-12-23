@@ -1,0 +1,217 @@
+{
+  "kernel_source": "/workspaces/repository/kernel",
+  "work": "/workspaces/rung2-inputs/build/kbuild",
+  "native_image": "/workspaces/IMAGE-inputs/02-network-current-v6/native.bzImage",
+  "extra_qemu_args": [
+    "-device",
+    "virtio-serial-pci",
+    "-chardev",
+    "null,id=rungconsole",
+    "-device",
+    "virtconsole,chardev=rungconsole",
+    "-drive",
+    "if=virtio,format=raw,file=/workspaces/store/trees/edit-loop-native/inputs/virtio-block.raw,readonly=on",
+    "-netdev",
+    "user,id=rungnet",
+    "-device",
+    "virtio-net-pci,netdev=rungnet"
+  ],
+  "workloads": [
+    {
+      "name": "busybox",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "echo EBPFOS | /bin/busybox cat; /bin/busybox printf '3\\n1\\n2\\n' | /bin/busybox sort -n"
+      ]
+    },
+    {
+      "name": "virtio",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-ec",
+        "test -c /dev/hvc0; /bin/busybox printf EBPFOS-VIRTIO-CONSOLE > /dev/hvc0; test -b /dev/vda; /bin/busybox dd if=/dev/vda of=/tmp/block-head bs=512 count=1 2>/dev/null; /bin/busybox printf 'db2df387283d23e1200249f339996ae9b5c42942b20f832789b7efeebefd2ae2  /tmp/block-head\\n' | /bin/busybox sha256sum -c -; /bin/busybox cat /sys/block/vda/size"
+      ]
+    },
+    {
+      "name": "network",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-ec",
+        "test -r /proc/net/tcp\ntest -r /proc/net/unix\n/bin/busybox readlink /sys/class/net/eth0/device/driver | /bin/busybox grep -q '/virtio_net$'\n/bin/busybox ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up\n/bin/busybox ping -c 1 -W 2 10.0.2.2 >/dev/null\n/bin/busybox ifconfig lo 127.0.0.1 up\n/bin/busybox mkdir -p /tmp/www\n/bin/busybox echo EBPFOS-TCP > /tmp/www/index.html\n/bin/busybox httpd -f -p 127.0.0.1:18080 -h /tmp/www &\nhttp=$!\n/bin/busybox syslogd -n -O /tmp/messages &\nlog=$!\n/bin/busybox sleep 1\n/bin/busybox wget -q -O /tmp/tcp-response http://127.0.0.1:18080/\n/bin/busybox grep -qx EBPFOS-TCP /tmp/tcp-response\n/bin/busybox logger -t RUNG2 EBPFOS-UNIX\n/bin/busybox sleep 1\n/bin/busybox grep -q EBPFOS-UNIX /tmp/messages\nkill \"$http\" \"$log\"\nwait \"$http\" 2>/dev/null || :\nwait \"$log\" 2>/dev/null || :\n/bin/busybox printf 'virtio-net OK\\nTCP OK\\nUNIX OK\\n'\n"
+      ]
+    }
+  ],
+  "rung": "02-network",
+  "owner": "RUNG2",
+  "scope": "Complete repaired KVM export and canonical A pass; Native42/AOT45 canonical B passes native comparison. Historical AOT43 callback collision and AOT44 pre-guest failure remain separately retained.",
+  "inputs": "/workspaces/IMAGE-inputs/02-network-current-v6/aot-inputs",
+  "fragments": [
+    "configs/busybox-minimal.config",
+    "configs/aot-minimal.config",
+    "configs/aot-network.config"
+  ],
+  "native_object": "/workspaces/IMAGE-inputs/02-network-current-v6/native.o",
+  "source_ir": "/workspaces/IMAGE-inputs/02-network-current-v6/linked-ir.bc",
+  "source_modules": "/workspaces/IMAGE-inputs/02-network-current-v6/source-modules.json",
+  "kernel_config": "/workspaces/IMAGE-inputs/02-network-current-v6/kernel.config",
+  "pahole": "/workspaces/ebpfos-p-inputs/c4/native-encoder/pahole",
+  "raw_capture": "results/rung2-network/current-v6/native-capture.log",
+  "kernel_source_note": "Current kernel34d129c5dd1d9c740591bdea02a535227ba6aa82 with recorded shared drafts (raw kernel.patch). Native image/object/optimized IR/non-LTO modules/config captured together. Native build counter42 belongs to this network capture; it is not the old minimal Native32 cohort. No clean-source claim.",
+  "compilation_and_verification_owner": "RUNG2 continues retained Source recovery and priority B then A; TEST owns the suite; MEASURE owns measurement",
+  "memory_mib": 2048,
+  "timeout_seconds": 180,
+  "previous_corrected_capture": {
+    "native_image": "/workspaces/IMAGE-inputs/02-network/native.bzImage",
+    "inputs": "/workspaces/IMAGE-inputs/02-network",
+    "native_object": "/workspaces/IMAGE-inputs/02-network/native.o",
+    "source_ir": "/workspaces/IMAGE-inputs/02-network/linked-ir.bc",
+    "source_modules": "/workspaces/IMAGE-inputs/02-network/source-modules.json",
+    "kernel_config": "/workspaces/IMAGE-inputs/02-network/kernel.config",
+    "raw_capture": "results/rung1-minimal/rung2-unix-native-matched-pahole-capture.log",
+    "raw_kvm": "results/rung1-minimal/rung2-unix-kvm"
+  },
+  "compiler": "/workspaces/asm-inputs/build/rung2-compiler-global-types",
+  "census": "/workspaces/rung2-inputs/build/compiled",
+  "source_recipe": "results/rung2-network/current-v6/rung2-function-check.json",
+  "network_cleanup_control": "results/rung5-bpf/network-cleanup-paired-kvm",
+  "previous_compiler": "/workspaces/IMAGE-inputs/compiler-dynamic-matched",
+  "compiler_refresh_report": "experiments/aot/a3d/rung1/compiler-snapshot/analysis.md",
+  "console_native_control": "results/rung1-minimal/console-native-ladder/rung2",
+  "previous_oct31_network_capture": {
+    "kernel_source": "/workspaces/aotinit-inputs/source",
+    "work": "/workspaces/rung1-inputs/build",
+    "native_image": "/workspaces/IMAGE-inputs/02-network-dynamic-matched/native.bzImage",
+    "scope": "Refreshed native input control only. Compared both native images on BusyBox/virtio, virtio-net packet exchange, loopback TCP and Unix socket delivery; no AOT2 boot. Complete compilation/verification belongs to MEASURE; AOT boot order remains rung1 first.",
+    "inputs": "/workspaces/IMAGE-inputs/02-network-dynamic-matched",
+    "native_object": "/workspaces/IMAGE-inputs/02-network-dynamic-matched/native.o",
+    "source_ir": "/workspaces/IMAGE-inputs/02-network-dynamic-matched/linked-ir.bc",
+    "source_modules": "/workspaces/IMAGE-inputs/02-network-dynamic-matched/source-modules.json",
+    "kernel_config": "/workspaces/IMAGE-inputs/02-network-dynamic-matched/kernel.config",
+    "pahole": "/workspaces/IMAGE-inputs/pahole",
+    "raw_capture": "results/rung1-minimal/network-dynamic-matched-native-build.log",
+    "unit": "results/rung1-minimal/network-dynamic-matched-focused-unit.log",
+    "raw_kvm": "results/rung1-minimal/network-dynamic-matched-native-control-kvm",
+    "before_kvm": "results/rung1-minimal/rung2-native-feature-control",
+    "kernel_source_note": "Same retained source as matching minimal capture, now including published cd88892a5 dynamic native-callee storage. Native image/object/optimized IR/non-LTO modules captured together; not a clean pinned snapshot.",
+    "compiler": "/workspaces/IMAGE-inputs/compiler-20261031-lazy",
+    "census": "/var/tmp/IMAGE/network-dynamic-matched-compiled",
+    "source_recipe": "experiments/measure/ladder/supplied-inputs.json",
+    "compilation_and_verification_owner": "MEASURE"
+  },
+  "aot_image": "/workspaces/IMAGE-inputs/02-network-current-v6/aot-inputs/aot.bzImage",
+  "full_prepared_inputs": "/workspaces/IMAGE-inputs/build/rung2-source-aot/build/prepared",
+  "full_export_manifest": "/workspaces/IMAGE-inputs/02-network-current-v6/aot-inputs/full-export/manifest.json",
+  "codegen": "/workspaces/asm-inputs/build/rung2-compiler-global-types/bpf-codegen",
+  "aot_packager": "/workspaces/rung2-inputs/build/census-unit",
+  "cache": "/var/tmp/ebpfos-source-cache",
+  "codegen_source_revision": "5adb71385cc5b8132b59b27fe5c36c44160639c2",
+  "source_interruption": {
+    "raw": "results/rung2-network/current-v6/source-oom-failure",
+    "source_returncode": 1,
+    "extractor_signal": "SIGKILL9",
+    "oom_counter": "0 -> 1",
+    "scope": "Resource interruption, not an unlowerable-function, verifier or Native-tier decision; no passing matching Source baseline or compiler-code regression established. Source products/cache retained."
+  },
+  "checkpoint_recovery_report": "experiments/aot/a3d/rung2/checkpoint-recovery/analysis.md",
+  "previous_source_profile": "/workspaces/asm-inputs/build/rung2-compiler-v6",
+  "units_source_revision": "7fea46a53d",
+  "units_sha256": "fdf35a579ffd71244a4d3b3be706e0c8bf1d1013f4c23bce120f638263f5e94f",
+  "extractor_repair_report": "experiments/p-compiler/global-type-sharing/analysis.md",
+  "producer_handover": {
+    "raw": "results/rung2-network/current-v6/global-types-profile-switch",
+    "scope": "Old same-profile warm recovery intentionally stopped with SIGINT before new reader started. Actual cancellation receipts/partial products retained; not a new OOM or native-tier decision. Only units producer changed; lowering/packager/backend bytes and native/source/output/cache remain unchanged."
+  },
+  "exporter": "/workspaces/rung2-inputs/build/exporter/image_export",
+  "full_preparation": {
+    "owner_pid": 1502229,
+    "command": "results/rung2-network/current-v6/function-address/full-preparation-command.json",
+    "status": "Complete: exit0 in2860.106418s; standalone provider regeneration separately passed."
+  },
+  "source_archive": "/workspaces/rung2-inputs/source-complete.tar.gz",
+  "private_imports": {
+    "providers": "results/rung2-network/current-v6/private-imports/providers.json",
+    "native_symbols": "results/rung2-network/current-v6/private-imports/native-symbols.txt",
+    "focused_kvm": "results/rung2-network/current-v6/private-imports/kvm/timing.json"
+  },
+  "source_retention": "results/rung2-network/current-v6/function-address/source-retention.json",
+  "binding_retention": "results/rung2-network/current-v6/function-address/binding-retirement.json",
+  "previous_image_continuation": {
+    "owner": "IMAGE",
+    "pid": 2294702,
+    "command": "results/rung2-network/current-v6/all-aot-input-command.json",
+    "config": "results/rung2-network/current-v6/function-check.json",
+    "raw": "results/rung2-network/current-v6/function-check",
+    "status": "Historical IMAGE recovery; Source completed, owner ended. RUNG2 owns the retained continuation.",
+    "owner_record": "results/rung2-network/current-v6/global-types-recovery-owner.json"
+  },
+  "previous_exporter": "/workspaces/IMAGE-inputs/02-network-current-v6/exporter/image_export",
+  "current_continuation": {
+    "pid": 1879591,
+    "state": "complete",
+    "A": "pass",
+    "B": "pass",
+    "native": "42",
+    "aot": "45"
+  },
+  "acceptance": {
+    "A": "results/rung2-network/current-v6/function-check-function-address/A-status.json",
+    "B": "results/rung2-network/current-v6/function-check-function-address/B-status.json",
+    "complete_export": "results/rung2-network/current-v6/function-address/complete-export-status.json",
+    "failed_image": "results/rung2-network/current-v6/first-full-boot-inputs",
+    "scope": "A and B pass for Native42/AOT45. BusyBox, virtio console/block and real network/TCP/Unix outputs match. Original AOT43 failure and AOT44 pre-guest setup failure retained."
+  },
+  "function_address_repair": {
+    "revision": "247d244a39",
+    "diagnosis": "results/rung2-network/current-v6/function-address/diagnosis.json",
+    "provider_regeneration": "results/rung2-network/current-v6/function-address/base-preparation-status.json",
+    "host_controls": "results/rung2-network/current-v6/function-address/trusted-producer-controls.log",
+    "qualified_packager": "/var/tmp/orgt-test-tools/content/up-aot-census_unit/569e07d89208652280226ab225992e5b215265c708cc16424d34b650992bce74/up-aot-census_unit",
+    "actual_kvm": "results/rung2-network/current-v6/function-address/actual-kvm-status.json",
+    "binding": "results/rung2-network/current-v6/function-address/binding-status.json",
+    "complete_export": "results/rung2-network/current-v6/function-address/complete-export-status.json",
+    "selected_callback_relocations": "results/rung2-network/current-v6/function-address/selected-create-worker-relocations.txt"
+  },
+  "rebuildable_retirement": "results/rung2-network/current-v6/function-address/rebuildable-retirement.json",
+  "source_archive_retired": true,
+  "coordinator_pause": {
+    "start_utc": "2026-11-02T19:17:00Z",
+    "end_utc": "2026-11-02T23:57:00Z",
+    "effect": "batch-001 guest incomplete is transport interruption; retry unfinished guest with existing resume",
+    "retry_status": "results/rung2-network/current-v6/function-address/pause-batch-retry-status.json"
+  },
+  "consumed_payload_retirement": {
+    "receipt": "results/rung2-storage-retirement-20261104/retirement.json",
+    "removed_paths": "results/rung2-storage-retirement-20261104/removed-paths.jsonl.gz",
+    "rebuild_recipes": "results/rung2-storage-retirement-20261104/rebuild.json",
+    "reader_audit": "results/rung2-storage-retirement-20261104/process-inputs.json",
+    "bare_citations": "results/rung2-storage-retirement-20261104/bare-citations.json",
+    "retained_boot_recipe": "results/test-20261104T063438Z/function-config.json",
+    "state": "Consumed per-unit payloads and unused Kbuild intermediates retired after published A/B and measurement; shared tools, facts, metadata and Native42/AOT45 retained. Fresh full A/recomposition requires rebuilding these outputs."
+  },
+  "current_committed_relink": {
+    "repository_commit": "0379a72543a033253b59ecb135cb522c22e3621c",
+    "kernel_commit": "107ec1f2fbc03dce97012fb52a5a429002d2a5f1",
+    "native_capture": "Native42 retained",
+    "aot_image": "/workspaces/rung2-inputs/post-norule-0379a72543/aot.bzImage",
+    "link": "pass",
+    "boot": "pass",
+    "first_failure": null,
+    "raw": "results/rung2-post-norule/0379a72543",
+    "scope": "Committed linker/build path with retained native and exported bodies; not a fresh source compilation or export"
+  },
+  "fresh_current_source": {
+    "repository_commit": "250530b2f2afea5fafd0853393d5b5a6b50dfb82",
+    "kernel_commit": "7e699e9a5738643efad562811f2cec73f620c56b",
+    "inputs": "/workspaces/rung2-inputs/fresh-250530b2f2",
+    "raw": "results/rung2-post-norule/fresh-250530b2f2",
+    "native_build": "pass",
+    "native_feature_KVM": "pass",
+    "AOT": "pending fresh Source compilation and KVM export",
+    "entrypoint": "tools.aot.rung --rebuild 02-network --resume",
+    "scope": "Fresh native objects and IR; no retained Native42 bodies substituted"
+  }
+}

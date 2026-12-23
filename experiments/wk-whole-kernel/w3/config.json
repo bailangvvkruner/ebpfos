@@ -1,0 +1,169 @@
+{
+  "kernel_image": "/workspaces/wk-inputs/w2-context/bzImage",
+  "loader": "/workspaces/wk-inputs/w2-context/image-link",
+  "bundle": "/workspaces/wk-inputs/w2-context/image",
+  "coverage": "prepared_configured_source_transaction",
+  "files": {
+    "low-level": "/workspaces/wk-inputs/w3/low-level"
+  },
+  "workloads": [
+    {
+      "name": "busybox",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "echo EBPFOS | /bin/busybox cat; /bin/busybox printf '3\\n1\\n2\\n' | /bin/busybox sort -n"
+      ]
+    },
+    {
+      "name": "syscalls",
+      "argv": [
+        "/low-level",
+        "syscall"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ],
+      "elapsed_column": 3,
+      "operations": 32769,
+      "unit": "ns/syscall-workload-operation"
+    },
+    {
+      "name": "page-faults",
+      "argv": [
+        "/low-level",
+        "page-fault"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "context-switches",
+      "argv": [
+        "/low-level",
+        "context-switch"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "getpid-cost-1",
+      "argv": [
+        "/low-level",
+        "syscall-cost"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ],
+      "elapsed_column": 3,
+      "operations": 1048576,
+      "unit": "ns/getpid-with-user-loop"
+    },
+    {
+      "name": "getpid-cost-2",
+      "argv": [
+        "/low-level",
+        "syscall-cost"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ],
+      "elapsed_column": 3,
+      "operations": 1048576,
+      "unit": "ns/getpid-with-user-loop"
+    },
+    {
+      "name": "getpid-cost-3",
+      "argv": [
+        "/low-level",
+        "syscall-cost"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ],
+      "elapsed_column": 3,
+      "operations": 1048576,
+      "unit": "ns/getpid-with-user-loop"
+    },
+    {
+      "name": "getpid-cost-4",
+      "argv": [
+        "/low-level",
+        "syscall-cost"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ],
+      "elapsed_column": 3,
+      "operations": 1048576,
+      "unit": "ns/getpid-with-user-loop"
+    },
+    {
+      "name": "getpid-cost-5",
+      "argv": [
+        "/low-level",
+        "syscall-cost"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ],
+      "elapsed_column": 3,
+      "operations": 1048576,
+      "unit": "ns/getpid-with-user-loop"
+    },
+    {
+      "name": "getpid-cost-6",
+      "argv": [
+        "/low-level",
+        "syscall-cost"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ],
+      "elapsed_column": 3,
+      "operations": 1048576,
+      "unit": "ns/getpid-with-user-loop"
+    },
+    {
+      "name": "getpid-cost-7",
+      "argv": [
+        "/low-level",
+        "syscall-cost"
+      ],
+      "stable_csv_columns": [
+        0,
+        1,
+        2
+      ],
+      "elapsed_column": 3,
+      "operations": 1048576,
+      "unit": "ns/getpid-with-user-loop"
+    }
+  ],
+  "item": "W3",
+  "memory_mib": 12288,
+  "timeout_seconds": 600,
+  "complete_prepared_image_evaluation": true,
+  "completion_commit": "5744bcbc3050a9c341f1f53be4afd1212e8e4fff"
+}

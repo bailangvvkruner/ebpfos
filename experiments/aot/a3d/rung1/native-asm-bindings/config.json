@@ -1,0 +1,32 @@
+{
+  "kernel": "Linux 7.1.8 native build 24",
+  "native_image": "/workspaces/IMAGE-inputs/01-minimal-matched/native.bzImage",
+  "native_object": "/workspaces/IMAGE-inputs/01-minimal-matched/native.o",
+  "retained_source": "/workspaces/IMAGE-inputs/01-minimal-matched/full-prepared",
+  "backend": "/workspaces/IMAGE-inputs/native-asm-binding-codegen",
+  "control": "/var/tmp/IMAGE/native-asm-binding-control",
+  "raw": "results/rung1-minimal/native-asm-binding-control-kvm",
+  "scope": "native symbol binding mechanism; full-rung boot remains open",
+  "focused_backend": "/var/tmp/IMAGE/compiler-production/llvm-bpf/bpf-codegen",
+  "repair_commit": "9a9ae598322b49e5b3bfd8c23b0496a1f3c8aa31",
+  "temporary_link_cleanup": {
+    "cause": "Same-inode POSIX rename retains both hard-link names",
+    "before_unit": "results/rung1-minimal/native-asm-pool-cleanup-before-unit.log",
+    "unit": "results/rung1-minimal/native-asm-pool-cleanup-focused-unit.log",
+    "kvm": "results/rung1-minimal/native-asm-pool-cleanup-kvm",
+    "retirement": "results/rung1-minimal/native-asm-binding-superseded-objects.json.gz"
+  },
+  "compiler_integration": {
+    "commit": "a05297963b",
+    "raw": [
+      "results/asm/native-symbol-integration-kvm",
+      "results/asm/native-symbol-integration-aot-kvm"
+    ]
+  },
+  "complete_refresh": {
+    "inputs": "/workspaces/IMAGE-inputs/01-minimal-matched/full-prepared-native-bindings",
+    "package_status": "results/measure-supplied-minimal-matched-20261030/01-minimal-package-status.json",
+    "pools_status": "results/measure-supplied-minimal-matched-20261030/01-minimal-pools-status.json",
+    "scope": "Preparation complete; whole-source upstream JIT export active, full-rung boot open"
+  }
+}

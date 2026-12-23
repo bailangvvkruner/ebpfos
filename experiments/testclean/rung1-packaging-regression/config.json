@@ -1,0 +1,158 @@
+{
+  "question": "Does the final native-address AOT packager still package the retained rung 1 source bodies?",
+  "recipe_commit": "1495fb11bc",
+  "final_packager_revision": "43df0040b1",
+  "previous_packager": "/workspaces/IMAGE-inputs/compiler-20261031-lazy/census-unit",
+  "final_packager": "/workspaces/IMAGE-inputs/build/self-address-repair/census-unit-ready",
+  "retained_inputs": "/workspaces/TEST-inputs/rung1-packaging-failure",
+  "production_raw": "results/rung1-minimal/self-address-repair",
+  "diagnostic_raw": "results/test-20261101T003413Z",
+  "scope": "Host packaging of actual rung source; no new source compilation, verifier execution or KVM boot.",
+  "reruns": [
+    [
+      "/workspaces/IMAGE-inputs/build/self-address-repair/census-unit-ready",
+      "--native-entry",
+      ".init.text.acpi_mp_setup_reset",
+      "/workspaces/TEST-inputs/rung1-packaging-failure/0_1829/source.bc",
+      "acpi_mp_setup_reset",
+      "/workspaces/repository/results/test-20261101T003413Z/0_1829-final.bc"
+    ],
+    [
+      "/workspaces/IMAGE-inputs/build/self-address-repair/census-unit-ready",
+      "--native-entry",
+      ".text.common_cpu_up",
+      "/workspaces/TEST-inputs/rung1-packaging-failure/0_1909/source.bc",
+      "common_cpu_up",
+      "/workspaces/repository/results/test-20261101T003413Z/0_1909-final.bc"
+    ]
+  ],
+  "repair_validation": {
+    "repair_commit": "1f475108cf",
+    "tested_head": "bf1a761120",
+    "producer": "/workspaces/IMAGE-inputs/build/self-address-repair/census-unit-constant-users",
+    "backend": "/workspaces/IMAGE-inputs/compiler-20261031-lazy/bpf-codegen",
+    "kernel_image": "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched/native.bzImage",
+    "raw": "results/test-20261101T004859Z",
+    "commands": [
+      [
+        "/workspaces/IMAGE-inputs/build/self-address-repair/census-unit-constant-users",
+        "--native-entry",
+        ".init.text.acpi_mp_setup_reset",
+        "/workspaces/TEST-inputs/rung1-packaging-failure/0_1829/source.bc",
+        "acpi_mp_setup_reset",
+        "/workspaces/repository/results/test-20261101T004859Z/0_1829/load.bc"
+      ],
+      [
+        "opt-18",
+        "-passes=verify",
+        "-disable-output",
+        "/workspaces/repository/results/test-20261101T004859Z/0_1829/load.bc"
+      ],
+      [
+        "/workspaces/IMAGE-inputs/compiler-20261031-lazy/bpf-codegen",
+        "-mtriple=bpf",
+        "-mcpu=v4",
+        "-filetype=obj",
+        "-stack-size-section",
+        "/workspaces/repository/results/test-20261101T004859Z/0_1829/load.bc",
+        "-o",
+        "/workspaces/repository/results/test-20261101T004859Z/0_1829/program.o"
+      ],
+      [
+        "/workspaces/IMAGE-inputs/build/self-address-repair/census-unit-constant-users",
+        "--native-entry",
+        ".text.common_cpu_up",
+        "/workspaces/TEST-inputs/rung1-packaging-failure/0_1909/source.bc",
+        "common_cpu_up",
+        "/workspaces/repository/results/test-20261101T004859Z/0_1909/load.bc"
+      ],
+      [
+        "opt-18",
+        "-passes=verify",
+        "-disable-output",
+        "/workspaces/repository/results/test-20261101T004859Z/0_1909/load.bc"
+      ],
+      [
+        "/workspaces/IMAGE-inputs/compiler-20261031-lazy/bpf-codegen",
+        "-mtriple=bpf",
+        "-mcpu=v4",
+        "-filetype=obj",
+        "-stack-size-section",
+        "/workspaces/repository/results/test-20261101T004859Z/0_1909/load.bc",
+        "-o",
+        "/workspaces/repository/results/test-20261101T004859Z/0_1909/program.o"
+      ],
+      [
+        "python3",
+        "-m",
+        "tools.aot.export",
+        "--files",
+        "/workspaces/repository/results/test-20261101T004859Z/prepared/export/files.json",
+        "--driver",
+        "/workspaces/IMAGE-inputs/exporter-pools/image_export",
+        "--kernel-image",
+        "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched/native.bzImage",
+        "--run",
+        "/workspaces/repository/results/test-20261101T004859Z/kvm",
+        "--output",
+        "/workspaces/repository/results/test-20261101T004859Z/objects",
+        "--native",
+        "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched/native.o",
+        "--objtool",
+        "/workspaces/IMAGE-inputs/build/tools/objtool/objtool",
+        "--config",
+        "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched/kernel.config",
+        "--source-config",
+        "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched/kernel.config",
+        "--cache",
+        "/var/tmp/TEST/constant-user-verdict-20261101T004859Z",
+        "--memory-mib",
+        "2048",
+        "--timeout-seconds",
+        "180"
+      ]
+    ],
+    "scope": "Actual retained failure-class diagnostic; fresh guest loads/exports the bodies without invoking them. No full-corpus preparation or source compile is duplicated."
+  },
+  "completed_native32_diagnostic": {
+    "scope": "Complete retained Native32 load/export and production link; AOT boot fails in known pre-repair singleton-call class. Not a repaired current-rung claim.",
+    "raw": "results/rung1-minimal/constant-use-repair",
+    "image_version": "Linux 7.1.8 AOT #41",
+    "kernel_image": "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched/aot.bzImage",
+    "stages": {
+      "1": {
+        "returncode": 0,
+        "seconds": 48.8154695155099
+      },
+      "3": {
+        "returncode": 0,
+        "seconds": 1539.2469498990104
+      },
+      "4": {
+        "returncode": 0,
+        "seconds": 2198.4484146758914
+      },
+      "5": {
+        "returncode": 0,
+        "seconds": 145.94478313066065
+      },
+      "6": {
+        "returncode": 1,
+        "seconds": 4.705582216382027
+      }
+    },
+    "boot_command": [
+      "python3",
+      "-m",
+      "tools.eval",
+      "image-workloads",
+      "--config",
+      "/workspaces/repository/results/rung1-minimal/constant-use-repair/boot-config.json",
+      "--out",
+      "/workspaces/repository/results/rung1-minimal/constant-use-repair/boot"
+    ],
+    "actual_call_evidence": "results/rung1-minimal/constant-use-repair/boot-call-relocations.json",
+    "retained_failing_inputs": "/workspaces/TEST-inputs/rung1-boot-failure",
+    "current_candidate": "Native49 full source exited0; preparation/continuation1204517 active, B already scheduled through existing function. No duplicate run."
+  }
+}

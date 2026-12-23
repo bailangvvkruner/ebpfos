@@ -1,0 +1,213 @@
+{
+  "question": "Why did rung 3 lose previously verified definitions?",
+  "raw": "results/rung3-filesystems/verified-drop",
+  "source_native": "/workspaces/IMAGE-inputs/03-filesystems-dynamic-matched",
+  "original_engine": "/workspaces/rung3-inputs/export-kernel-matched",
+  "global_vars_engine": "/workspaces/rung3-inputs/export-kernel-global-vars",
+  "direct_entry_engine": "/workspaces/rung3-inputs/export-kernel-direct-entry",
+  "source_binding_plugin": "/workspaces/rung3-inputs/build/verified-drop/kernel-globals-current.so",
+  "backend": "/workspaces/asm-inputs/build/rung2-compiler-global-types/bpf-codegen",
+  "driver": "/workspaces/rung2-inputs/build/exporter/image_export",
+  "native_entry_commit": "953da4cd2008ec28e3f56af89fba2a53941c5c8e",
+  "whole_export_rerun": {
+    "owner": "RUNG2",
+    "raw": "results/rung3-filesystems/verified-drop/rebuild",
+    "recipe": "results/rung3-filesystems/verified-drop/rebuild/function-check.json",
+    "native_metadata": "/workspaces/rung3-inputs/build/verified-drop/native36-global-vars.vmlinux",
+    "matched_engine": "/workspaces/rung3-inputs/export-kernel-direct-entry/native.bzImage",
+    "manifest": "/workspaces/rung3-inputs/image-repaired/full-export-matched-jit/manifest.json",
+    "export_memory_mib": 4096,
+    "boot_memory_mib": 2048,
+    "source_lowering": "fresh; no --reemit-codegen or archived --resume-extracted",
+    "status": "Fresh Source0, complete preparation and binding IDs complete; pool binding active; full matched KVM export and paired A/B pending",
+    "provider_derivation": "current shared census derives all providers from this fresh cohort; no inherited archived provider map",
+    "owner_receipt": "results/rung3-filesystems/verified-drop/rebuild/owner-after-oom-20261104T0819.json",
+    "lost_baseline": "results/rung3-filesystems/verified-drop/rebuild/lost-baseline.csv",
+    "native_features": "/workspaces/rung3-inputs/build/verified-drop/feature-bits.tsv",
+    "feature_capture": "results/rung3-filesystems/verified-drop/rebuild/features-status.json",
+    "assembly_recovery": "results/rung3-filesystems/verified-drop/rebuild/assembly-after-features-status.json",
+    "blocking_receipt": "results/rung3-filesystems/verified-drop/rebuild/coherent-input-blocking.json",
+    "latest_active": "results/rung3-filesystems/verified-drop/rebuild/latest-active.json",
+    "shared_packager_refresh": {
+      "shared_tool": "/workspaces/rung2-inputs/build/census-unit",
+      "preserved_passing_tool": "/workspaces/rung3-inputs/build/verified-drop/census-unit-before-source-objects",
+      "qualified_current": "/workspaces/rung3-inputs/build/verified-drop/census-unit-current",
+      "current_source": "tools/aot/census_unit.cpp at LIVE2904af5c26 and current included headers",
+      "actual_kvm": "results/rung3-filesystems/verified-drop/rebuild/packager-current-kvm-status.json",
+      "active_packager_readers": [],
+      "source_compiler_profile_unchanged": true,
+      "bpf_backend_unchanged": true,
+      "scope": "Rebuild existing shared packaging tool for already-published census source-object option; original accepted image/object/export artifacts unchanged"
+    },
+    "source_completion": "results/rung3-filesystems/verified-drop/rebuild/compile-03-filesystems/0-status.json",
+    "preparation_completion": "results/rung3-filesystems/verified-drop/rebuild/compile-03-filesystems/1-status.json",
+    "binding_ids_completion": "results/rung3-filesystems/verified-drop/rebuild/compile-03-filesystems/2-status.json",
+    "consumed_payload_retirement": "results/rung2-storage-retirement-20261104/retirement.json"
+  },
+  "MEASURE_numbers_edited": false,
+  "kernel_btf_fix": "f71bc1cf9",
+  "passing_rung2_config": "/workspaces/IMAGE-inputs/02-network-current-v6/kernel.config",
+  "cleanup": {
+    "earlier": {
+      "removed": "/var/tmp/rung2-verified-drop-tools",
+      "allocated_bytes_released": 9465856,
+      "logical_file_bytes": 9316342,
+      "retained_plugin": "/workspaces/rung3-inputs/build/verified-drop/kernel-globals-current.so",
+      "scope": "own completed plugin-build scratch only"
+    },
+    "additional_removed": [
+      "/var/tmp/rung2-verified-drop-cache",
+      "/var/tmp/rung2-verified-drop-rebound-cache",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux.nm-sort",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux0.kallsyms.S",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux0.kallsyms.o",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux0.syms",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux1",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux1.BTF_ids",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux1.btf.o",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux1.kallsyms.S",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux1.kallsyms.o",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux1.syms",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux2",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux2.kallsyms.S",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux2.kallsyms.o",
+      "/workspaces/rung3-inputs/build/kbuild/.tmp_vmlinux2.syms"
+    ],
+    "additional_allocated_bytes_released": 183246848,
+    "total_allocated_bytes_released": 192712704
+  },
+  "matched_final": {
+    "returncode": 0,
+    "seconds": 30.711111440323293,
+    "verdict": "all diagnostic programs verified",
+    "kernel": "/workspaces/rung3-inputs/export-kernel-direct-entry/native.bzImage"
+  },
+  "rebuild_cleanup": {
+    "removed": [
+      {
+        "path": "/workspaces/rung3-inputs/image/full-export-current-jit",
+        "allocated_bytes": 4116480,
+        "logical_bytes": 3986918
+      },
+      {
+        "path": "/workspaces/rung3-inputs/image/aot46-failed",
+        "allocated_bytes": 130539520,
+        "logical_bytes": 130531576
+      },
+      {
+        "path": "/workspaces/rung3-inputs/image/aot47-failed",
+        "allocated_bytes": 130551808,
+        "logical_bytes": 130547960
+      },
+      {
+        "path": "/workspaces/rung3-inputs/image/full-export",
+        "allocated_bytes": 318672896,
+        "logical_bytes": 177703795
+      }
+    ],
+    "allocated_bytes_reclaimed": 7249715200,
+    "active_readers": [],
+    "retained": "full-export-matched-jit, original AOT50, all result files and failed-run logs",
+    "stopped_source_scratch": {
+      "path": "/var/tmp/compiler-source-nhwjqu_6",
+      "allocated_bytes": 22528000,
+      "active_readers": []
+    },
+    "superseded_lowered_ir_archive": {
+      "path": "/workspaces/rung3-inputs/build/source-lowered.tar.gz",
+      "allocated_bytes": 6643240960,
+      "logical_bytes": 6643162955,
+      "active_readers": [],
+      "reason": "Completed old cohort intermediate; current repaired recipe reads original retained full IR. Original accepted manifest/JIT objects/AOT50, all raw receipts and selected diagnostic IR remain."
+    },
+    "focused_packager_cache": {
+      "path": "/var/tmp/rung2-repaired-packager-cache",
+      "allocated_bytes": 65536,
+      "active_readers": []
+    }
+  },
+  "continuation_20261104T0441": {
+    "raw": "results/rung3-filesystems/verified-drop/rebuild",
+    "source_pid": 901604,
+    "controller_pid": 891552,
+    "cleanup": {
+      "allocated_bytes_reclaimed": 26878885888,
+      "logical_bytes": 26784026976,
+      "seconds": 369.2126393318176,
+      "root": "/workspaces/rung3-inputs/build/prepared",
+      "protected": [
+        "/workspaces/rung3-inputs/build/prepared/0_1151/program.o",
+        "/workspaces/rung3-inputs/build/prepared/0_11787/program.o",
+        "/workspaces/rung3-inputs/build/prepared/0_26727/program.o",
+        "/workspaces/rung3-inputs/build/prepared/0_996/program.o",
+        "/workspaces/rung3-inputs/build/prepared/0_997/program.o"
+      ],
+      "skipped": [],
+      "source_list": "results/rung3-filesystems/verified-drop/rebuild/superseded-prepared-candidates.json",
+      "retained": "original accepted JIT objects/manifest, AOT50, native oracle/full IR, metadata/frame tables/logs and all current diagnostic Source BPF inputs",
+      "scope": "Superseded completed old Source BPF export inputs only; repaired Source/prepared directories untouched"
+    },
+    "infrastructure_interruption": "results/rung3-filesystems/verified-drop/rebuild/infrastructure-interruption-20261104T0447.json",
+    "status": "same Source remains running; Source/A/B terminal receipts absent",
+    "blocking_receipt": "results/rung3-filesystems/verified-drop/rebuild/continuation-20261104T044106Z.json",
+    "blocking_seconds": 1801.1356985569,
+    "end_utc": "2026-11-04T05:11:06.685956+00:00",
+    "active_scratch": "/var/tmp/compiler-source-60mc4fv1",
+    "active_scratch_allocated_bytes": 15982592,
+    "available_workspace_bytes": 51641794560
+  },
+  "latest_continuation": {
+    "raw": "results/rung3-filesystems/verified-drop/rebuild/post-retirement-watch-20261104T181942Z.json",
+    "controller_pid": 9108,
+    "source_status": "complete: returncode0; 14673.569983s",
+    "infrastructure_interruption": "results/rung3-filesystems/verified-drop/rebuild/infrastructure-interruption-20261104T081328Z.json",
+    "status": "Preparation and IDs complete; same controller advances to pool binding; no new full KVM A/B",
+    "resumed_blocking_receipt": "results/rung3-filesystems/verified-drop/rebuild/coordinator-pause-watch-20261104T124432Z.json",
+    "resumed_blocking_seconds": 1800.0102448863909,
+    "preparation_pid": null,
+    "last_observation": {
+      "utc": "2026-11-04T18:51:44.074402+00:00",
+      "processes": "9108 Ss\n   9118 S\n1089186 Sl",
+      "receipts": {
+        "1": {
+          "returncode": 0,
+          "seconds": 37702.76270070579
+        },
+        "2": {
+          "returncode": 0,
+          "seconds": 0.06934108026325703
+        }
+      },
+      "available_gib": 16,
+      "disk_free": 56930013184,
+      "manifest": false,
+      "image": false
+    },
+    "coordinator_pause": "results/rung3-filesystems/verified-drop/rebuild/coordinator-pause-20261104T1110.json",
+    "external_resumption": "results/rung3-filesystems/verified-drop/rebuild/external-resumption-20261104T1247.json",
+    "first_observed_resumed_utc": "2026-11-04T12:47:58.666751+00:00",
+    "completed_preparation_pid": 9533,
+    "binding_pid": 1089186
+  },
+  "latest_source_emission_retirement": {
+    "utc": "2026-11-04T09:04:30.998271+00:00",
+    "seconds": 56.429827886633575,
+    "allocated_bytes_reclaimed": 425672704,
+    "candidate_receipt": "results/rung3-filesystems/verified-drop/rebuild/completed-source-object-candidates-20261104T0859.json",
+    "raw": "results/rung3-filesystems/verified-drop/rebuild/completed-source-object-retirement-20261104T0859.json"
+  },
+  "completed_source_scratch_retirement": "results/rung3-filesystems/verified-drop/rebuild/completed-source-scratch-retirement.json",
+  "paused_disk_review": {
+    "estimate": "results/rung3-filesystems/verified-drop/rebuild/paused-preparation-disk-estimate.json",
+    "planning_additional_live_bytes": 26336874496,
+    "estimate_is_upper_bound": false,
+    "cleanup_receipts": [
+      "results/rung3-filesystems/verified-drop/rebuild/paused-engine-cleanup-retirement.json",
+      "results/rung3-filesystems/verified-drop/rebuild/paused-extra-payload-retirement.json"
+    ],
+    "allocated_bytes_reclaimed_this_turn": 1344069632,
+    "engine_citations": "Historical engine paths retained as provenance; their regenerable payloads are retired. Native52 boot image and all stopped-job inputs remain.",
+    "resume_owner": "coordinator; at least40GB free; rung4 first",
+    "signals_sent": []
+  }
+}

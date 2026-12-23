@@ -1,0 +1,209 @@
+{
+  "kernel_source": "/workspaces/aotinit-inputs/source",
+  "work": "/workspaces/rung1-inputs/build",
+  "extra_qemu_args": [
+    "-device",
+    "virtio-serial-pci",
+    "-chardev",
+    "null,id=rungconsole",
+    "-device",
+    "virtconsole,chardev=rungconsole",
+    "-drive",
+    "if=virtio,format=raw,file=/workspaces/store/trees/edit-loop-native/inputs/virtio-block.raw,readonly=on",
+    "-netdev",
+    "user,id=rungnet",
+    "-device",
+    "virtio-net-pci,netdev=rungnet",
+    "-drive",
+    "if=virtio,format=raw,file=/workspaces/store/trees/edit-loop-native/inputs/filesystems.raw,readonly=on"
+  ],
+  "workloads": [
+    {
+      "name": "busybox",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "echo EBPFOS | /bin/busybox cat; /bin/busybox printf '3\\n1\\n2\\n' | /bin/busybox sort -n"
+      ]
+    },
+    {
+      "name": "virtio",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-ec",
+        "test -c /dev/hvc0; /bin/busybox printf EBPFOS-VIRTIO-CONSOLE > /dev/hvc0; test -b /dev/vda; /bin/busybox dd if=/dev/vda of=/tmp/block-head bs=512 count=1 2>/dev/null; /bin/busybox printf 'db2df387283d23e1200249f339996ae9b5c42942b20f832789b7efeebefd2ae2  /tmp/block-head\\n' | /bin/busybox sha256sum -c -; /bin/busybox cat /sys/block/vda/size"
+      ]
+    },
+    {
+      "name": "network",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-ec",
+        "test -r /proc/net/tcp\ntest -r /proc/net/unix\n/bin/busybox readlink /sys/class/net/eth0/device/driver | /bin/busybox grep -q '/virtio_net$'\n/bin/busybox ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up\n/bin/busybox ping -c 1 -W 2 10.0.2.2 >/dev/null\n/bin/busybox ifconfig lo 127.0.0.1 up\n/bin/busybox mkdir -p /tmp/www\n/bin/busybox echo EBPFOS-TCP > /tmp/www/index.html\n/bin/busybox httpd -f -p 127.0.0.1:18080 -h /tmp/www &\nhttp=$!\n/bin/busybox syslogd -n -O /tmp/messages &\nlog=$!\n/bin/busybox sleep 1\n/bin/busybox wget -q -O /tmp/tcp-response http://127.0.0.1:18080/\n/bin/busybox grep -qx EBPFOS-TCP /tmp/tcp-response\n/bin/busybox logger -t RUNG2 EBPFOS-UNIX\n/bin/busybox sleep 1\n/bin/busybox grep -q EBPFOS-UNIX /tmp/messages\nkill \"$http\" \"$log\"\nwait \"$http\" 2>/dev/null || :\nwait \"$log\" 2>/dev/null || :\n/bin/busybox printf 'virtio-net OK\\nTCP OK\\nUNIX OK\\n'\n"
+      ]
+    },
+    {
+      "name": "filesystems",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-ec",
+        "test -r /proc/meminfo\ntest -d /sys/class/block/vdb\n/bin/busybox mkdir -p /mnt/ext4 /mnt/layers /mnt/merged\n/bin/busybox mount -t ext4 -o ro /dev/vdb /mnt/ext4\n/bin/busybox grep -qx EBPFOS-EXT4 /mnt/ext4/oracle.txt\n/bin/busybox mount -t tmpfs tmpfs /mnt/layers\n/bin/busybox mkdir /mnt/layers/upper /mnt/layers/work\n/bin/busybox mount -t overlay overlay -o lowerdir=/mnt/ext4,upperdir=/mnt/layers/upper,workdir=/mnt/layers/work /mnt/merged\n/bin/busybox grep -qx EBPFOS-EXT4 /mnt/merged/oracle.txt\n/bin/busybox printf 'EBPFOS-OVERLAY\\n' > /mnt/merged/oracle.txt\n/bin/busybox grep -qx EBPFOS-OVERLAY /mnt/merged/oracle.txt\n/bin/busybox grep -qx EBPFOS-EXT4 /mnt/ext4/oracle.txt\n/bin/busybox touch /mnt/merged/created\ntest -f /mnt/layers/upper/created\n/bin/busybox rm /mnt/merged/oracle.txt\ntest ! -e /mnt/merged/oracle.txt\n/bin/busybox grep -qx EBPFOS-EXT4 /mnt/ext4/oracle.txt\n/bin/busybox umount /mnt/merged /mnt/layers /mnt/ext4\n/bin/busybox printf 'ext4 OK\\noverlayfs OK\\nproc OK\\nsysfs OK\\n'\n"
+      ]
+    },
+    {
+      "name": "isolation",
+      "argv": [
+        "/bin/busybox",
+        "sh",
+        "-ec",
+        "/bin/busybox mkdir -p /mnt/cgroups /mnt/ns-only\n/bin/busybox mount -t cgroup2 none /mnt/cgroups\n/bin/busybox mkdir /mnt/cgroups/rung\necho $$ > /mnt/cgroups/rung/cgroup.procs\n/bin/busybox grep -qx '0::/rung' /proc/self/cgroup\necho $$ > /mnt/cgroups/cgroup.procs\n/bin/busybox rmdir /mnt/cgroups/rung\n/bin/busybox umount /mnt/cgroups\nfor ns in mnt uts ipc net pid user; do\n if ! /bin/busybox readlink /proc/self/ns/$ns > /tmp/outer-ns-$ns; then\n  echo \"namespace unavailable: $ns\" >&2\n  exit 1\n fi\ndone\n/bin/busybox hostname > /tmp/outer-hostname\n/bin/busybox unshare -m -u -i -n -p -r -f --mount-proc /bin/busybox sh -ec '\n test \"$$\" = 1\n test \"$(/bin/busybox id -u)\" = 0\n for ns in mnt uts ipc net pid user; do\n  test \"$(/bin/busybox readlink /proc/self/ns/$ns)\" != \"$(/bin/busybox cat /tmp/outer-ns-$ns)\"\n done\n /bin/busybox hostname EBPFOS-NS\n test \"$(/bin/busybox hostname)\" = EBPFOS-NS\n ! /bin/busybox grep -q eth0 /proc/net/dev\n /bin/busybox ifconfig lo 127.0.0.1 up\n /bin/busybox ping -c 1 -W 2 127.0.0.1 >/dev/null\n /bin/busybox mount -t tmpfs tmpfs /mnt/ns-only\n /bin/busybox touch /mnt/ns-only/private\n'\ntest ! -e /mnt/ns-only/private\ntest \"$(/bin/busybox hostname)\" = \"$(/bin/busybox cat /tmp/outer-hostname)\"\n/bin/busybox grep -q eth0 /proc/net/dev\n/bin/busybox printf 'cgroups OK\\nnamespaces OK\\n'\n"
+      ]
+    }
+  ],
+  "pahole": "/workspaces/IMAGE-inputs/pahole",
+  "memory_mib": 2048,
+  "timeout_seconds": 180,
+  "owner": "IMAGE",
+  "rung": "04-isolation",
+  "inputs": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched",
+  "native_image": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/native.bzImage",
+  "native_object": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/native.o",
+  "source_ir": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/linked-ir.bc",
+  "source_modules": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/source-modules.json",
+  "kernel_config": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/kernel.config",
+  "compiler": "/workspaces/asm-inputs/build/rung2-compiler-global-types",
+  "census": "/workspaces/IMAGE-inputs/build/rung4-source-aot/build/compiled",
+  "source_recipe": "results/rung4-isolation/full-source/function-check.json",
+  "scope": "Corrected Native37/global-VAR Source and full matched-engine44 canonical KVM A pass. Required MEASURE comparison checked before B; complete production AOT link and paired Native37/AOT B pass after qualified pool binding repair.",
+  "fragments": [
+    "configs/busybox-minimal.config",
+    "configs/aot-minimal.config",
+    "configs/aot-network.config",
+    "configs/aot-filesystems.config",
+    "configs/aot-isolation.config"
+  ],
+  "filesystem_image": "/workspaces/store/trees/edit-loop-native/inputs/filesystems.raw",
+  "filesystem_image_setup": "mke2fs -q -t ext4 -F -d /var/tmp/IMAGE/filesystem-fixture /workspaces/store/trees/edit-loop-native/inputs/filesystems.raw; oracle.txt contains EBPFOS-EXT4 followed by newline. Image is read-only; overlay upper/work live on fresh guest tmpfs.",
+  "raw_capture": "results/rung4-isolation/native-capture.log",
+  "unit": "results/rung4-isolation/focused-unit.log",
+  "raw_kvm": "results/rung4-isolation/native-control-kvm",
+  "kernel_source_note": "Retained source includes published cd88892a5 dynamic native-callee storage, as in minimal32/network35; not a clean pinned snapshot. Image/object/IR/modules are captured together.",
+  "previous_compiler": "/workspaces/IMAGE-inputs/compiler-dynamic-matched",
+  "compiler_refresh_report": "experiments/aot/a3d/rung1/compiler-snapshot/analysis.md",
+  "console_native_control": "results/rung1-minimal/console-native-ladder/rung4",
+  "priority_run": {
+    "raw": "results/rung4-isolation/full-source",
+    "source_command": "results/rung4-isolation/full-source/native-entry-metadata-recovery/source-command.json",
+    "source_status": "results/rung4-isolation/full-source/compile-04-isolation/0-status.json",
+    "source_pid": null,
+    "shared_cache": "/var/tmp/ebpfos-source-cache",
+    "build": "/workspaces/IMAGE-inputs/build",
+    "scratch": "Only regenerable extraction/cache under /var/tmp; Source and prepared reusable products are Workspace directories",
+    "export_kernel_command": "results/rung4-isolation/full-source/native-entry-metadata-recovery/engine-command.json",
+    "export_kernel_fix": "Qualified frozen-source engine44: singleton2145f9d7f, complete native-entry953da4cd20 and global_var BTF encoding (f71bc1cf9 route)",
+    "A": "pass",
+    "B": "pass",
+    "features_command": "results/rung4-isolation/full-source/features-command.json",
+    "features_status": "results/rung4-isolation/full-source/features-status.json",
+    "source_interruption": "results/rung4-isolation/full-source/source-input-interruption.json",
+    "features_repair": "results/rung4-isolation/full-source/missing-machine-features/assembly-after-status.json",
+    "export_kernel_status": "results/rung4-isolation/full-source/native-entry-metadata-recovery/engine-status.json",
+    "export_kernel_scope": "results/rung4-isolation/full-source/native-entry-metadata-recovery/engine-proof.json",
+    "phase": "Complete A and B passed; MEASURE pre-B comparison checked before first link/boot; original failed link retained",
+    "extractor_pid": null,
+    "source_environment_interruption": "results/rung4-isolation/full-source/source-environment-interruption.json",
+    "durable_output_recovery": "results/rung4-isolation/full-source/source-durable-output-recovery.json",
+    "resume_owner": 38764,
+    "source_owner": "results/rung4-isolation/full-source/native-entry-metadata-recovery/source-owner.json",
+    "scratch_budget_gb": 15,
+    "cache_maintenance_pause": "results/rung4-isolation/full-source/extractor-cache-maintenance-pause.json",
+    "cache_maintenance_resume": "results/rung4-isolation/full-source/extractor-cache-maintenance-resume.json",
+    "backend_cache_retirement": "results/rung4-isolation/full-source/completed-backend-cache-copy-retirement.jsonl",
+    "pre_boot_review": "MEASUREbec2cc2e8a standard per-definition comparison checked before B; no aggregate verification drop versus published rung2, with differing-cohort limits. See pre-B-measure-comparison.json and MEASURE publication.",
+    "original_source_status": "results/rung4-isolation/full-source/native-entry-metadata-recovery/original-source/step-status.json",
+    "cache_headroom": "results/rung4-isolation/full-source/source-cache-staging-headroom.json",
+    "original_backend_copy_retirement": "results/rung4-isolation/full-source/original-bytecode-copy-retirement.jsonl",
+    "source_returncode": 0,
+    "source_complete": true,
+    "A_owner": "results/rung4-isolation/full-source/A-owner.json",
+    "A_interruption": "results/rung4-isolation/full-source/native-entry-metadata-recovery/A-interruption-20261104T0826.json",
+    "preparation_status": "results/rung4-isolation/full-source/compile-04-isolation/1-status.json",
+    "binding_status": "results/rung4-isolation/full-source/compile-04-isolation/3-status.json",
+    "export_memory": "results/rung4-isolation/full-source/compile-04-isolation/4-memory.txt",
+    "export_run": "results/rung4-isolation/full-source/compile-04-isolation/verification-kvm-matched-jit",
+    "A_returncode": 0,
+    "A_seconds": 34707.120311577804,
+    "A_acceptance": "results/rung4-isolation/full-source/corrected-A-acceptance.json",
+    "pre_B_comparison": "results/rung4-isolation/full-source/pre-B-measure-comparison.json",
+    "pre_B_comparison_commit": "bec2cc2e8a",
+    "B_owner": "results/rung4-isolation/full-source/B-owner.json",
+    "first_B_failure": "results/rung4-isolation/full-source/first-B-link-failure.json",
+    "link_fix": "698f925af7",
+    "B_returncode": 0,
+    "B_seconds": 308.088779787533,
+    "link_seconds": 294.1395683288574,
+    "acceptance": "results/rung4-isolation/full-source/rung4-acceptance.json",
+    "coordinator_throttle_attribution": "results/rung4-isolation/full-source/external-pause-observation-20261104T1238.json"
+  },
+  "native_features": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/feature-bits.tsv",
+  "feature_recovery_report": "experiments/aot/a3d/rung4/native-features/analysis.md",
+  "full_export_manifest": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/image/full-export-matched-jit/manifest.json",
+  "aot_image": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/image/aot.bzImage",
+  "link_preparation": "results/rung4-isolation/full-source/build-inputs.json",
+  "native_oracle_diagnostic": {
+    "config": "results/rung4-isolation/full-source/native-oracle-workloads.json",
+    "guest": "results/rung4-isolation/full-source/native-oracle-kvm/00-native",
+    "extract": "results/rung4-isolation/full-source/native-oracle-extract.json",
+    "host_status": "results/rung4-isolation/full-source/native-oracle-status.json",
+    "scope": "Native37 guest workloads and console pass; native-only host comparison collector fails after guest; no AOT execution"
+  },
+  "native_entry_metadata_recovery": {
+    "setup": "results/rung4-isolation/full-source/native-entry-metadata-recovery/setup.json",
+    "original_btf": "results/rung4-isolation/full-source/native-entry-metadata-recovery/btf-before.json",
+    "qualified_report": "experiments/aot/a3d/rung3/verified-drop/analysis.md",
+    "scope": "Fresh lowering with corrected Native37 global VAR BTF and qualified matched native-entry engine44 completes full A; full-manifest AOT link and paired B pass. SourceIR archive restore remains required before explicit stage1 retry.",
+    "native_btf_proof": "results/rung4-isolation/full-source/native-entry-metadata-recovery/native-btf-proof.json",
+    "native_btf_status": "results/rung4-isolation/full-source/native-entry-metadata-recovery/native-btf-status.json",
+    "status": "Engine44 host/finite controls, corrected Source0, complete canonical A and production B all pass.",
+    "engine_owner": "results/rung4-isolation/full-source/native-entry-metadata-recovery/engine-owner.json",
+    "engine_status": "results/rung4-isolation/full-source/native-entry-metadata-recovery/engine-status.json",
+    "engine_proof": "results/rung4-isolation/full-source/native-entry-metadata-recovery/engine-proof.json"
+  },
+  "cache_policy_report": "experiments/aot/a3d/rung4/cache-readonly/analysis.md",
+  "terminal_source_copy_retirement": {
+    "receipt": "results/rung4-isolation/full-source/original-bytecode-copy-retirement.jsonl",
+    "utc": "2026-11-04T07:59:41.981694+00:00",
+    "allocated_bytes_released": 6276587520,
+    "scope": "Only completed Source original emission copies after terminal Source0. All source.bc, lowered.bc and logs retained; production census reads those IR inputs and regenerates packaged program.o separately."
+  },
+  "completed_kbuild_intermediates": "results/rung4-isolation/full-source/completed-kbuild-intermediate-retirement.json",
+  "completed_source_ir_archives": [
+    {
+      "receipt": "results/rung4-isolation/full-source/completed-source-ir-retirement-20261104T110756Z.json",
+      "archive": "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/completed-source-ir-20261104T110756Z.tar.xz",
+      "sha256": "2879d16772c9aba1740b1c14a8b5c0f1e45d16db28fef1ba7cc1089376a9e075",
+      "restore_command": [
+        "tar",
+        "--extract",
+        "--file",
+        "/workspaces/IMAGE-inputs/04-isolation-dynamic-matched/completed-source-ir-20261104T110756Z.tar.xz",
+        "--directory",
+        "/workspaces/rung1-inputs/build/rung4-source-aot/build"
+      ],
+      "scope": "Only Source original/lowered IR and prepared/source.bc for completed fresh emission units. Source0 inputs are immutable. Current import providers and later binding use retained load.bc; all load.bc/program.o/compiled.o/providers/receipts/logs/queued-unit IR remain. Restore archive before any full census stage1 retry; no Source replay needed. This describes archive time; prepared load IR was later retired after complete A/B. Current reuse instructions are in post_acceptance_retirement."
+    }
+  ],
+  "export_memory_report": "experiments/aot/a3d/rung4/export-memory/analysis.md",
+  "pool_relocations_report": "experiments/aot/a3d/rung4/pool-relocations/analysis.md",
+  "post_acceptance_retirement": {
+    "report": "experiments/aot/a3d/rung4/post-AB-retirement/analysis.md",
+    "summary": "results/rung4-isolation/full-source/post-AB-retirement-summary.json",
+    "remaining_preparation_write_bytes": 0,
+    "allocated_bytes_released": 31632187392,
+    "rebuild_limit": "Prepared load.bc/provider modules have retired; providers.json is retained as evidence, not a ready IR provider set. Restore existing completed SourceIR archive and regenerate the prepared modules/providers together with the existing census stage1 before an explicit new binding run. No Source0 replay is needed for that regeneration. Normal export uses retained BPF; normal B uses retained JIT manifest."
+  }
+}

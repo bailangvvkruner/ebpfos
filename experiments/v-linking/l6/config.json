@@ -1,0 +1,39 @@
+{
+  "item": "L6",
+  "status": "complete_runtime_protocol",
+  "inputs": "/workspaces/latebind-inputs/inheritance-v1",
+  "raw": "results/latebind-l6",
+  "kernel_base": "b0fb7a37c",
+  "image": "/workspaces/latebind-inputs/inheritance-v1/bzImage",
+  "test": "runtime/tests/test_kernel_rule_kvm.py",
+  "compiler": "Clang/LLVM/LLD 18.1.3",
+  "scope": "verified rule/cache runtime at existing owner quiet boundaries; production x64 task tables and cgroup clients; L3 removed; same-epoch shared-owner handoff and retained NAPI/work/timer chains; complete owner module is Native; other Linux owners require their own compiler/lifetime admission",
+  "kernel_btf_encoder": "system pahole v1.25",
+  "module_btf_encoder": "/workspaces/latebind-inputs/pahole: V prepared v1.31 encoder from /var/tmp/ebpfos-v-l2-bindings/pahole-build/pahole",
+  "module_cflags": "-fno-lto (same debug-storage preparation as L4)",
+  "module_btf_flags": "-j2 --btf_features=encode_force,var,float,enum64,decl_tag,type_tag,optimized_func,consistent_func,decl_tag_kfuncs,attributes,global_var",
+  "cost_measurement": "actual selected operations-map object with the exact native bodies; same object field and compiled loop; alternate order; task PMU cycles/instructions and wall time; 100000 calls per arm; owner quiet-boundary handoff and queue bookkeeping excluded",
+  "selector_encoding": "zero or unlisted ID: empty; i: prepared version set i-1; separate rules own disjoint original tables",
+  "native_intake_limit": "getpid/getppid lack BTF FUNC records in this image and stay native; real getpgid/getsid records exercise task dispatch",
+  "context_queries": [
+    "bpf_kernel_rule_task_under",
+    "bpf_kernel_rule_cgroup_under"
+  ],
+  "controller_compiler": "Clang 18.1.3; -O2 -static -Wall -Wextra -Werror",
+  "controller_sources": [
+    "runtime/tests/kernel_rule_check.c",
+    "runtime/link/kernel_rule.c",
+    "runtime/link/cgroup_rule.c",
+    "runtime/link/entry_bpf.c",
+    "runtime/link/component_version.c"
+  ],
+  "kernel_image_build": 13,
+  "cli_inputs": "/workspaces/latebind-inputs/cli-v1",
+  "cli_image": "/workspaces/latebind-inputs/inheritance-v1/bzImage",
+  "positive_test": "runtime/tests/test_kernel_rule_kvm.py",
+  "consistency_raw": "results/latebind-l6/kvm-19/shared-pointer",
+  "cli_compiler": "Clang 18.1.3; -O2 -static -Wall -Wextra -Werror",
+  "consistency_inputs": "/workspaces/latebind-inputs/inheritance-v1",
+  "consistency_controller_compiler": "Clang 18.1.3; -O2 -static -Wall -Wextra -Werror",
+  "validation": "make test and final KVM rule/cache, shared-owner and production-loader controls pass"
+}

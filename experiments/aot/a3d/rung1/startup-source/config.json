@@ -1,0 +1,208 @@
+{
+  "question": "Can the configured non-LTO startup C keep its native position-independent address semantics through eBPF and upstream JIT export, then boot in place?",
+  "kernel_source_base": "ea90a38f04a0c4ba64b53e93e6501d4cf06a4474",
+  "kernel_repairs": [
+    "3de8424eaba44ed3d87d0559bbe3b6fc0a51f2b0",
+    "144c4299d070f54707fdc2e19041ca7a67c30684",
+    "d3a60bf5c431110e70ac1366fad6ef91e486ccc9"
+  ],
+  "source": "/workspaces/aotinit-inputs/source",
+  "inputs": "/workspaces/IMAGE-inputs/01-minimal",
+  "source_modules": "/workspaces/IMAGE-inputs/01-minimal/source-modules.json",
+  "source_scope": "Every non-LTO C module discovered from the configured vmlinux archive; full-LTO source compilation continues separately.",
+  "kernel_config": "kernel.config",
+  "compiler": "Active complete-source producer remains compiler-next units.next/.named; committed b1fd5b9590 backend is prepared for terminal emission. Earlier optimized pass outputs and obsolete backend binaries were retired after their recorded controls.",
+  "guest": "Real KVM, static BusyBox initramfs, virtio console and block; default launcher returns its original serial archive when the minimal guest cannot use RAM export",
+  "workload_recipe": "../config.json",
+  "raw_unit": "results/rung1-minimal/pic-packaging-export-units.log",
+  "raw_export": "results/rung1-minimal/pic-startup-export",
+  "raw_boot": "results/rung1-minimal/startup-pic-native-aot-serial",
+  "tier": "trusted; no static safety proof claimed",
+  "raw_optimized_prepare": "results/rung1-minimal/optimized-startup-prepare.log",
+  "raw_optimized_export": "results/rung1-minimal/optimized-startup-export",
+  "raw_optimized_boot": "results/rung1-minimal/optimized-startup-native-aot",
+  "raw_inlineasm_integration": "results/rung1-minimal/minimal-inlineasm-integration",
+  "inlineasm_limit": "Checker succeeds; harness cleanup fails because the minimal configuration disables module unloading.",
+  "raw_transport_unit": "results/rung1-minimal/transport-fallback-unit.log",
+  "raw_transport_minimal_boot": "results/rung1-minimal/transport-fallback-final-native-aot",
+  "transport_ram_control": {
+    "image": "/workspaces/inlineasm-inputs/transport/bzImage",
+    "config": "/workspaces/asmjit-inputs/kernel.config",
+    "input": "/workspaces/IMAGE-inputs/transport-payload.bin",
+    "raw": "results/rung1-minimal/transport-ram-final-control",
+    "scope": "Existing RAM transport byte preservation only; no AOT execution claim"
+  },
+  "export_guest": {
+    "image": "/workspaces/IMAGE-inputs/export-guest/native.bzImage",
+    "config": "/workspaces/IMAGE-inputs/export-guest/kernel.config",
+    "native_btf": "/workspaces/IMAGE-inputs/export-guest/native.vmlinux",
+    "kernel_patch": "e2492c6ad9263bbab050aa865aba4a2597b275c6",
+    "note": "Separate native build-time verifier/JIT guest, same configuration. The captured original native oracle/object/source IR stay unchanged. The build uses the current native section producer, including its working-tree runtime-capture update.",
+    "native_frame_patch": "75dc2045cd950d5ceffa1ad4571e42478aa4fcbe"
+  },
+  "raw_export_guest_source_context": "results/rung1-minimal/export-guest-source-context",
+  "raw_retained_link_unit": "results/rung1-minimal/retained-link-unit.log",
+  "raw_retained_link_boot": "results/rung1-minimal/retained-link-native-aot",
+  "raw_x87_unit": "results/rung1-minimal/integrated-x87-committed-units.log",
+  "raw_x87_execution": "results/rung1-minimal/integrated-x87-minimal-kvm",
+  "committed_backend": {
+    "revision": "b1fd5b959018956552945c1ae4ed27236ef6ee47",
+    "binary": "/workspaces/IMAGE-inputs/compiler/bpf-codegen.committed",
+    "source_record": "results/rung1-minimal/committed-backend-source.json",
+    "build": "results/rung1-minimal/committed-backend-build-frozen.log",
+    "unit": "results/rung1-minimal/committed-backend-native-units.log",
+    "package_unit": "results/rung1-minimal/committed-backend-package-unit.log",
+    "execution": "results/rung1-minimal/committed-backend-minimal-kvm",
+    "limit": "Insertion and JIT/native comparisons pass; module unloading is disabled by the minimal config."
+  },
+  "retained_source_providers": {
+    "before_unit": "results/rung1-minimal/import-reuse-before-unit.log",
+    "unit": "results/rung1-minimal/import-reuse-focused-unit.log",
+    "kvm": "results/rung1-minimal/import-reuse-kvm",
+    "kernel": "/workspaces/IMAGE-inputs/export-guest/native.bzImage",
+    "scope": "Canonical packager reuse, upstream trusted JIT export and linked native/JIT execution; not a full rung."
+  },
+  "constant_pool_labels": {
+    "before_unit": "results/rung1-minimal/pool-labels-before-unit.log",
+    "unit": "results/rung1-minimal/pool-labels-focused-unit.log",
+    "first_kvm": "results/rung1-minimal/pool-labels-kvm",
+    "kvm": "results/rung1-minimal/pool-labels-kvm-fixed"
+  },
+  "raw_export_guest_alignment": "results/rung1-minimal/export-align-frame-kvm",
+  "raw_export_guest_oracle": "results/rung1-minimal/aligned-export-guest-oracle",
+  "raw_whole_source_launch_failure": "results/rung1-minimal/full-source-aligned-kvm",
+  "native_argument_planner_kernel_commits": [
+    "8c8e290d4a33d7103fa54475b7c9cd88d751be7e",
+    "fd57345474332e14549de3dd2b5accd8ccaa8132"
+  ],
+  "raw_native_argument_planner": "results/rung1-minimal/native-prefix-after-kvm",
+  "raw_native_argument_planner_units": "results/rung1-minimal/native-prefix-focused-unit.log",
+  "raw_native_argument_planner_oracle": "results/rung1-minimal/native-prefix-export-guest-oracle",
+  "retained_link_fixture_fix": {
+    "central_failure": "/workspaces/.agent-state/full-test/20261030T1637Z.log",
+    "unit": "results/rung1-minimal/central-retained-link-requested-fixed.log",
+    "kbuild": "results/rung1-minimal/central-retained-link-kbuild.log",
+    "kvm": "results/rung1-minimal/central-retained-link-native-aot",
+    "change": "Fixture bzImage depends on vmlinux, matching Kbuild; no production linker change."
+  },
+  "native_metadata_kernel_commits": [
+    "e8aee8e8e3899033ae6b44ba22796cce543f1691",
+    "0cec69632dbe4ea84e154b45543324f6ce499e0e"
+  ],
+  "native_metadata_producer_commit": "9e23ad4b0272421649412e0b83c0c3a64355b0a3",
+  "raw_native_metadata_units": "results/rung1-minimal/native-metadata-focused-unit.log",
+  "raw_native_assembly_call": "results/rung1-minimal/native-metadata-call-address-kvm/native-function-call",
+  "raw_minimal_native_address": "results/rung1-minimal/native-metadata-address-minimal-kvm",
+  "raw_native_metadata_oracle": "results/rung1-minimal/native-metadata-export-guest-oracle",
+  "pic_repackaging": {
+    "producer": "tools/aot/census_unit.cpp retainPositionIndependence raw BTF annotation operands",
+    "before": "results/rung1-minimal/pic-repeat-before-unit.log",
+    "backtrace": "results/rung1-minimal/pic-repeat-before-backtrace.log",
+    "unit": "results/rung1-minimal/pic-repeat-fixed-unit.log",
+    "kvm": "results/rung1-minimal/pic-repeat-call-address-kvm",
+    "whole_before": "results/rung1-minimal/pic-repeat-whole-inputs-before",
+    "whole_fixed": "results/rung1-minimal/pic-repeat-whole-inputs-fixed"
+  },
+  "matching_capture": {
+    "inputs": "/workspaces/IMAGE-inputs/01-minimal-matched",
+    "source_modules": "/workspaces/IMAGE-inputs/01-minimal-matched/source-modules.json",
+    "raw_build": "results/rung1-minimal/matching-cohort-native-record-capture.log",
+    "raw_oracle": "results/rung1-minimal/matching-cohort-native-oracle",
+    "raw_source_guest_drift": "results/rung1-minimal/source-guest-name-drift",
+    "record_frame_kernel_fix": "d5166a8bea50d2c2382255995e4f2f3fbcefafb8",
+    "scope": "Configured non-LTO startup control passes. Complete configured-source producer has finished with outcomes retained; full-source admission/link/boot remain open.",
+    "raw_source_control_compile": "results/rung1-minimal/matched-startup-source-compile.log",
+    "raw_prepare": "results/rung1-minimal/matched-startup-prepare.log",
+    "raw_export": "results/rung1-minimal/matched-startup-export-kvm",
+    "raw_aot_link": "results/rung1-minimal/matched-startup-aot-link.log",
+    "raw_native_aot": "results/rung1-minimal/matched-startup-native-aot"
+  },
+  "host_exception_recipe": {
+    "module": "tools/eval/whole_image/run.py flags",
+    "before": "results/rung1-minimal/host-exceptions-before-unit.log",
+    "unit": "results/rung1-minimal/host-exceptions-final-unit.log",
+    "kvm": "results/rung1-minimal/host-exceptions-btf-reader-kvm",
+    "build_failure": "results/rung1-minimal/matching-cohort-compiler-tools.log"
+  },
+  "matching_compiler_commit": "5c91ab4d1bb5a99eac8506be9272cc95f6fb0ba3",
+  "matching_compiler_build": "results/rung1-minimal/matching-cohort-fixed-compiler-tools.log",
+  "previous_prepared_archive": "/workspaces/IMAGE-inputs/01-minimal/prepared-before-matching.tar.gz",
+  "previous_prepared_retirement": "results/rung1-minimal/prepared-before-matching-retirement.json",
+  "cross_config_link": {
+    "before": "results/rung1-minimal/link-config-before-unit.log",
+    "unit": "results/rung1-minimal/link-config-fixed-unit.log",
+    "kbuild": "results/rung1-minimal/link-config-restore-kbuild.log",
+    "kvm": "results/rung1-minimal/link-config-restored-native-aot",
+    "setup": "Prepared work directory configured with rung2 network fragment, then link-only requested saved rung1 native24 config and startup manifest.",
+    "after_full_network_unit": "results/rung1-minimal/after-network-retained-minimal-unit.log",
+    "after_full_network_link": "results/rung1-minimal/after-network-retained-minimal-link.log",
+    "after_full_network_kvm": "results/rung1-minimal/after-network-restored-minimal-kvm"
+  },
+  "output_streams": {
+    "before_unit": "results/rung1-minimal/output-streams-before-unit.log",
+    "before_kvm": "results/rung1-minimal/output-streams-before-kvm",
+    "unit": "results/rung1-minimal/output-streams-fixed-unit.log",
+    "negative_kvm": "results/rung1-minimal/output-streams-fixed-negative-kvm",
+    "positive_kvm": "results/rung1-minimal/output-streams-fixed-positive-kvm",
+    "negative_setup": "Same stdout; each kernel prints its own /proc/version on stderr. Different native and AOT build versions must mismatch.",
+    "scope": "Output comparator only; startup AOT control, not full-source rung completion.",
+    "cycle_before_unit": "results/rung1-minimal/output-streams-cycle-before-unit.log",
+    "cycle_unit": "results/rung1-minimal/output-streams-cycle-fixed-unit.log",
+    "cycle_kvm": "results/rung1-minimal/output-streams-cycle-kvm"
+  },
+  "ladder_exporter_argument": {
+    "before": "results/rung1-minimal/driver-path-before-kvm.log",
+    "before_scope": "Host staging raises IsADirectoryError before guest launch.",
+    "unit": "results/rung1-minimal/driver-path-focused-unit.log",
+    "kvm": "results/rung1-minimal/driver-path-fixed-kvm",
+    "driver": "/workspaces/IMAGE-inputs/exporter/image_export",
+    "recipe": "experiments/measure/ladder/config.json",
+    "scope": "Every ladder verification command uses existing executable; matched startup source KVM export control only."
+  },
+  "supplied_full_handoff": {
+    "recipe": "experiments/measure/ladder/supplied-inputs.json",
+    "census": "/var/tmp/IMAGE/matched-compiled",
+    "producer": "results/rung1-minimal/matching-cohort-full-source-compile.log",
+    "unit": "results/rung1-minimal/supplied-full-handoff-unit.log",
+    "kvm": "results/rung1-minimal/supplied-full-handoff-kvm",
+    "scope": "MEASURE reuses the completed source attempt through shared post stages without recompiling. Focused KVM covers the startup class only."
+  },
+  "matching_full_source_archive": "/workspaces/IMAGE-inputs/01-minimal-matched/source-compiled-and-extracted.tar.gz",
+  "matching_full_source_archive_check": "results/rung1-minimal/matching-full-source-archive.log",
+  "full_source_packages": {
+    "inputs": "/workspaces/IMAGE-inputs/01-minimal-matched/full-prepared-native-bindings",
+    "stage": "results/measure-supplied-minimal-matched-20261030/01-minimal-package-status.json",
+    "unit": "results/rung1-minimal/full-source-package-focused-unit.log",
+    "kvm": "results/rung1-minimal/full-packaged-startup-control-fixed-kvm",
+    "scope": "Prior capture package/pool stage complete; its whole export later failed on private symbol drift with a separate guest. New matching native/source32 capture supersedes that route; full configured image remains pending.",
+    "pool_stage": "results/measure-supplied-minimal-matched-20261030/01-minimal-pools-status.json",
+    "pool_unit": "results/rung1-minimal/full-source-pools-focused-unit.log",
+    "pool_kvm": "results/rung1-minimal/full-pooled-startup-control-kvm",
+    "binding_repair_report": "experiments/aot/a3d/rung1/native-asm-bindings/analysis.md"
+  },
+  "dynamic_matched_early_pic": {
+    "native_inputs": "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched",
+    "compiler": "/workspaces/IMAGE-inputs/compiler-dynamic-matched",
+    "compile_command": "results/rung1-minimal/early-pic-compile-command.json",
+    "export_raw": "results/rung1-minimal/early-pic-export-kvm",
+    "manifest": "/var/tmp/IMAGE/early-pic-control/compound-manifest.json",
+    "image": "/workspaces/IMAGE-inputs/01-minimal-dynamic-control/early-pic-aot.bzImage",
+    "build": "results/rung1-minimal/early-pic-aot-build.log",
+    "unit": "results/rung1-minimal/early-pic-focused-unit.log",
+    "kvm": "results/rung1-minimal/early-pic-aot-kvm",
+    "scope": "All non-LTO early PIC source modules and focused dispatcher from matching native/source32. Complete configured source compilation/export still belongs to MEASURE."
+  },
+  "refreshed_startup_control": {
+    "native_inputs": "/workspaces/IMAGE-inputs/01-minimal-dynamic-matched",
+    "compiler": "/workspaces/IMAGE-inputs/compiler-20261031",
+    "compile_command": "results/rung1-minimal/refreshed-startup-compile-command.json",
+    "manifest": "/workspaces/IMAGE-inputs/01-minimal-dynamic-control/refreshed-startup-export/manifest.json",
+    "image": "/workspaces/IMAGE-inputs/01-minimal-dynamic-control/refreshed-startup-aot.bzImage",
+    "btf": "/workspaces/IMAGE-inputs/01-minimal-dynamic-control/refreshed-startup-aot.vmlinux",
+    "export_raw": "results/rung1-minimal/refreshed-startup-export-kvm",
+    "build": "results/rung1-minimal/refreshed-startup-persistent-build-status.json",
+    "kvm": "results/rung1-minimal/refreshed-startup-aot-kvm",
+    "boot_status": "results/rung1-minimal/refreshed-startup-persistent-boot-status.json",
+    "scope": "Complete captured non-LTO early PIC source class refreshed with the new producer; earlier same-native32 dispatcher companions retain their original producer. Focused control only, not complete configured AOT image."
+  }
+}

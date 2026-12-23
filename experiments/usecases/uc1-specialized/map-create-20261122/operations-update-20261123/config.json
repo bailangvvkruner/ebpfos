@@ -1,0 +1,409 @@
+{
+  "command": [
+    "python3",
+    "tools/eval/workloads/application_cases.py",
+    "--tree",
+    "/workspaces/store/trees/edit-loop-native",
+    "--run",
+    "20261123-case4-update-trace-native",
+    "--image",
+    "native",
+    "--switch-objects",
+    "--switch-probe-file",
+    "/tmp/nginx/html/index.html",
+    "--switch-probe-peer-file",
+    "/tmp/nginx/html/same-filesystem-peer.txt",
+    "--switch-package",
+    "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261123-case4-current-entry-native/operations",
+    "--switch-observer",
+    "/workspaces/store/trees/edit-loop-native/runtime-observer/handle_binding_fixture.ko",
+    "--map-create-package",
+    "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-20261122/native",
+    "--switch-probe-peer-same-filesystem",
+    "--operations-trace",
+    "switch-run"
+  ],
+  "dry_run_returncode": 0,
+  "dry_run_log": "results/dry-case4-operations-trace-20261123.log",
+  "scope": "Untimed Native real-application diagnostic of actual existing syscall/update/program-FD path; same current operation package and fixed map_create, retained observer. No rebuild.",
+  "queue": {
+    "job": "2052",
+    "receipt": "/workspaces/store/queue/job-2052/trials/1795411143517667317/receipt.json"
+  },
+  "package_repair_jobs": [
+    {
+      "image": "native",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-map-markers-native",
+        "--image",
+        "native",
+        "--switch-catalog",
+        "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261117-case4-operation-component/component/catalog.json",
+        "--switch-current",
+        "switch-operations"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-case4-map-markers-native-20261123.log",
+      "queue": {
+        "job": "2055",
+        "receipt": "/workspaces/store/queue/job-2055/trials/1795411423662621581/receipt.json"
+      },
+      "failed_queue": {
+        "job": "2053",
+        "receipt": "/workspaces/store/queue/job-2053/trials/1795411373267431890/receipt.json"
+      }
+    },
+    {
+      "image": "aot",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-map-markers-aot",
+        "--image",
+        "aot",
+        "--switch-catalog",
+        "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261117-case4-operation-component/component/catalog.json",
+        "--switch-current",
+        "switch-operations"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-case4-map-markers-aot-20261123.log",
+      "queue": {
+        "job": "2056",
+        "receipt": "/workspaces/store/queue/job-2056/trials/1795411424478705365/receipt.json"
+      },
+      "failed_queue": {
+        "job": "2054",
+        "receipt": "/workspaces/store/queue/job-2054/trials/1795411374037544330/receipt.json"
+      }
+    }
+  ],
+  "marker_diagnostics": [
+    {
+      "image": "native",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-marker-trace-native",
+        "--image",
+        "native",
+        "--switch-objects",
+        "--switch-probe-file",
+        "/tmp/nginx/html/index.html",
+        "--switch-probe-peer-file",
+        "/tmp/nginx/html/same-filesystem-peer.txt",
+        "--switch-package",
+        "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261123-case4-map-markers-native/operations",
+        "--switch-observer",
+        "/workspaces/store/trees/edit-loop-native/runtime-observer/handle_binding_fixture.ko",
+        "--map-create-package",
+        "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-20261122/native",
+        "--switch-probe-peer-same-filesystem",
+        "--operations-trace",
+        "switch-run"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-case4-marker-trace-native-20261123.log",
+      "queue": {
+        "job": "2057",
+        "receipt": "/workspaces/store/queue/job-2057/trials/1795411470316561460/receipt.json"
+      }
+    },
+    {
+      "image": "aot",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-marker-trace-aot",
+        "--image",
+        "aot",
+        "--switch-objects",
+        "--switch-probe-file",
+        "/tmp/nginx/html/index.html",
+        "--switch-probe-peer-file",
+        "/tmp/nginx/html/same-filesystem-peer.txt",
+        "--switch-package",
+        "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261123-case4-map-markers-aot/operations",
+        "--switch-observer",
+        "/workspaces/store/trees/edit-loop-native/runtime-observer/handle_binding_fixture.ko",
+        "--map-create-package",
+        "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-20261122/aot",
+        "--switch-probe-peer-same-filesystem",
+        "--operations-trace",
+        "switch-run"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-case4-marker-trace-aot-20261123.log",
+      "queue": {
+        "job": "2058",
+        "receipt": "/workspaces/store/queue/job-2058/trials/1795411471047902021/receipt.json"
+      }
+    }
+  ],
+  "final_runs": [
+    {
+      "image": "native",
+      "run": "20261123-case4-final-markers-native-same-filesystem",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-final-markers-native-same-filesystem",
+        "--image",
+        "native",
+        "--switch-objects",
+        "--switch-probe-file",
+        "/tmp/nginx/html/index.html",
+        "--switch-probe-peer-file",
+        "/tmp/nginx/html/same-filesystem-peer.txt",
+        "--switch-package",
+        "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261123-case4-map-markers-native/operations",
+        "--switch-observer",
+        "/workspaces/store/trees/edit-loop-native/runtime-observer/handle_binding_fixture.ko",
+        "--map-create-package",
+        "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-20261122/native",
+        "--switch-probe-peer-same-filesystem",
+        "switch-run"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-20261123-case4-final-markers-native-same-filesystem.log",
+      "queue": {
+        "job": "2060",
+        "receipt": "/workspaces/store/queue/job-2060/trials/1795411863157773619/receipt.json"
+      }
+    },
+    {
+      "image": "native",
+      "run": "20261123-case4-final-markers-native-mixed-filesystems",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-final-markers-native-mixed-filesystems",
+        "--image",
+        "native",
+        "--switch-objects",
+        "--switch-probe-file",
+        "/tmp/nginx/html/index.html",
+        "--switch-probe-peer-file",
+        "/case4-independent-peer.txt",
+        "--switch-package",
+        "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261123-case4-map-markers-native/operations",
+        "--switch-observer",
+        "/workspaces/store/trees/edit-loop-native/runtime-observer/handle_binding_fixture.ko",
+        "--map-create-package",
+        "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-20261122/native",
+        "switch-run"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-20261123-case4-final-markers-native-mixed-filesystems.log",
+      "queue": {
+        "job": "2061",
+        "receipt": "/workspaces/store/queue/job-2061/trials/1795411863935520490/receipt.json"
+      }
+    },
+    {
+      "image": "aot",
+      "run": "20261123-case4-final-markers-aot-same-filesystem",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-final-markers-aot-same-filesystem",
+        "--image",
+        "aot",
+        "--switch-objects",
+        "--switch-probe-file",
+        "/tmp/nginx/html/index.html",
+        "--switch-probe-peer-file",
+        "/tmp/nginx/html/same-filesystem-peer.txt",
+        "--switch-package",
+        "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261123-case4-map-markers-aot/operations",
+        "--switch-observer",
+        "/workspaces/store/trees/edit-loop-native/runtime-observer/handle_binding_fixture.ko",
+        "--map-create-package",
+        "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-syscall-20261123/aot",
+        "--switch-probe-peer-same-filesystem",
+        "switch-run"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-20261123-case4-final-markers-aot-same-filesystem.log",
+      "queue": {
+        "job": "2066",
+        "receipt": "/workspaces/store/queue/job-2066/trials/1795412713689431071/receipt.json"
+      }
+    },
+    {
+      "image": "aot",
+      "run": "20261123-case4-final-markers-aot-mixed-filesystems",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-final-markers-aot-mixed-filesystems",
+        "--image",
+        "aot",
+        "--switch-objects",
+        "--switch-probe-file",
+        "/tmp/nginx/html/index.html",
+        "--switch-probe-peer-file",
+        "/case4-independent-peer.txt",
+        "--switch-package",
+        "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261123-case4-map-markers-aot/operations",
+        "--switch-observer",
+        "/workspaces/store/trees/edit-loop-native/runtime-observer/handle_binding_fixture.ko",
+        "--map-create-package",
+        "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-syscall-20261123/aot",
+        "switch-run"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-20261123-case4-final-markers-aot-mixed-filesystems.log",
+      "queue": {
+        "job": "2067",
+        "receipt": "/workspaces/store/queue/job-2067/trials/1795412714668840640/receipt.json"
+      }
+    }
+  ],
+  "syscall_holder": {
+    "job": "2059",
+    "receipt": "/workspaces/store/queue/job-2059/trials/1795411831797476481/receipt.json",
+    "status": "success: reused fixed Source IR and actual syscall-holder target"
+  },
+  "holder_diagnostic": {
+    "command": [
+      "python3",
+      "tools/eval/workloads/application_cases.py",
+      "--tree",
+      "/workspaces/store/trees/edit-loop-native",
+      "--run",
+      "20261123-case4-holder-trace-aot",
+      "--image",
+      "aot",
+      "--switch-objects",
+      "--switch-probe-file",
+      "/tmp/nginx/html/index.html",
+      "--switch-probe-peer-file",
+      "/tmp/nginx/html/same-filesystem-peer.txt",
+      "--switch-package",
+      "/workspaces/store/trees/edit-loop-native/raw/usecase-applications/20261123-case4-map-markers-aot/operations",
+      "--switch-observer",
+      "/workspaces/store/trees/edit-loop-native/runtime-observer/handle_binding_fixture.ko",
+      "--map-create-package",
+      "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-syscall-20261123/aot",
+      "--switch-probe-peer-same-filesystem",
+      "--operations-trace",
+      "switch-run"
+    ],
+    "dry_run_returncode": 0,
+    "dry_run_log": "results/dry-case4-holder-trace-aot-20261123.log",
+    "queue": {
+      "job": "2062",
+      "receipt": "/workspaces/store/queue/job-2062/trials/1795411912144510600/receipt.json"
+    }
+  },
+  "controls": [
+    {
+      "image": "native",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-control-native",
+        "--image",
+        "native",
+        "--switch-objects",
+        "--map-create-package",
+        "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-20261122/native",
+        "switch-run"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-case4-control-native-20261123.log",
+      "scope": "Same existing concurrent applications and repaired global BPF control path; no operations publication.",
+      "queue": {
+        "job": "2063",
+        "receipt": "/workspaces/store/queue/job-2063/trials/1795411912940725675/receipt.json"
+      }
+    },
+    {
+      "image": "aot",
+      "command": [
+        "python3",
+        "tools/eval/workloads/application_cases.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--run",
+        "20261123-case4-control-aot",
+        "--image",
+        "aot",
+        "--switch-objects",
+        "--map-create-package",
+        "/workspaces/store/trees/edit-loop-native/raw/case4-map-create-syscall-20261123/aot",
+        "switch-run"
+      ],
+      "dry_run_returncode": 0,
+      "dry_run_log": "results/dry-case4-control-aot-20261123.log",
+      "scope": "Same existing concurrent applications and repaired global BPF control path; no operations publication.",
+      "queue": {
+        "job": "2064",
+        "receipt": "/workspaces/store/queue/job-2064/trials/1795411913751601957/receipt.json"
+      }
+    }
+  ],
+  "request_preparation": {
+    "command": [
+      "python3",
+      "tools/eval/workloads/request_choices.py",
+      "--tree",
+      "/workspaces/store/trees/edit-loop-native",
+      "--out",
+      "/workspaces/store/trees/edit-loop-native/raw/case4-request-20261123"
+    ],
+    "dry_run_returncode": 0,
+    "queue": {
+      "job": "2065",
+      "receipt": "/workspaces/store/queue/job-2065/trials/1795412699344855651/receipt.json"
+    },
+    "outcome": "component prepared through Native binding; retained BTF has 64-byte context with no process/file_descriptor; CONFIG_IO_URING and CONFIG_EBPFOS_PLT disabled; no request guest run"
+  },
+  "readers": [
+    {
+      "job": "2068",
+      "receipt": "/workspaces/store/queue/job-2068/trials/1795412756118394438/receipt.json",
+      "outcome": "phase/handle columns interchanged; generated data retained under TREE/raw/case4-native-reader2068-before-phase-correction"
+    },
+    {
+      "job": "2069",
+      "receipt": "/workspaces/store/queue/job-2069/trials/1795412787902017757/receipt.json",
+      "outcome": "corrected Native projection complete"
+    }
+  ],
+  "final_reader": {
+    "job": "2070",
+    "receipt": "/workspaces/store/queue/job-2070/trials/1795413083946656461/receipt.json",
+    "dry_run_returncode": 0
+  }
+}

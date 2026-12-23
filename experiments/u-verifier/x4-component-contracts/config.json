@@ -1,0 +1,20 @@
+{
+  "item": "X4",
+  "source": "results/screen-census-components-20261029/per-component.jsonl.gz",
+  "completed_source": "experiments/wk-whole-kernel/census-by-component/analysis.md",
+  "unit": "affected components per failure stage; repeated members remain one function per class and counts across classes are not additive",
+  "class_order": "class-order.csv",
+  "compile_class_order": "compile-class-order.csv",
+  "compile_records": {
+    "source": "results/wk-20261029T024158Z/rows",
+    "functions": 21139,
+    "compiled": 18604,
+    "failed": 2535,
+    "load_stage": "ENOSPC at16:30; no successful per-function load census or gain inferred"
+  },
+  "diagnostic_rule": "Retain primary failure and nested verified failure for failed trusted loads; join raw invalid-context diagnostics with the program_context family. Preserve other published classes and stages. No compiler, loader or census is run.",
+  "status": "EXTRACT145dd87397 published the fresh complete component table. Return ABI remains U\u2019s active class:698 components/792 functions in the frozen recipe. Program context is larger; its raw byte-context failures include the old producer addressed by U slot alignment. The published other bucket includes those context diagnostics and native variadic ABI failures; preserve that bucket and individual actual errors rather than treat it as a single new rule. VERIFY3 owns pointer provenance and VERIFY2 native-call permission. New numbers are baseline coverage, not this rule\u2019s gain.",
+  "limits": "Frozen W2 component producer differs from the current compiler; component and per-function compile units are separate and no causal before/after delta is claimed.",
+  "latest_published_rank": "experiments/wk-whole-kernel/extract/component-failure-classes.csv",
+  "fresh_class_order": "fresh-class-order.csv"
+}

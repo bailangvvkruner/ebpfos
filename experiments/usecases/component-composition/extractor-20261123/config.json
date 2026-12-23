@@ -1,0 +1,139 @@
+{
+  "jobs": [
+    {
+      "job": "2071",
+      "trial": "1795413692642232229",
+      "command": [
+        "python3",
+        "tools/eval/composition/prepare.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--out",
+        "/workspaces/store/trees/edit-loop-native/raw/final-real-components/ext4",
+        "--extractor-products",
+        "capture",
+        "--extractor-evidence",
+        "/workspaces/store/trees/edit-loop-native/raw/ext4-extractor-20261123"
+      ]
+    },
+    {
+      "job": "2072",
+      "trial": "1795413710294271395",
+      "command": [
+        "python3",
+        "tools/eval/composition/prepare.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--build-extractor"
+      ]
+    },
+    {
+      "job": "2073",
+      "trial": "1795413753245514640",
+      "command": [
+        "python3",
+        "tools/eval/composition/prepare.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--out",
+        "/workspaces/store/trees/edit-loop-native/raw/final-real-components/ext4",
+        "--extractor-products",
+        "qualify",
+        "--extractor-evidence",
+        "/workspaces/store/trees/edit-loop-native/raw/ext4-extractor-20261123"
+      ]
+    },
+    {
+      "job": "2074",
+      "trial": "1795413754030412318",
+      "command": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_build_scripts.py::test_make_build_roots_share_the_tree_and_honor_environment_overrides"
+      ]
+    },
+    {
+      "job": "2075",
+      "trial": "1795413790263980019",
+      "command": [
+        "python3",
+        "tools/eval/composition/prepare.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--config",
+        "experiments/final-real-applications/component-variant.json",
+        "--source-prefix",
+        "/fs/ext4/",
+        "--source-prefix",
+        "/mm/filemap.c",
+        "--out",
+        "/workspaces/store/trees/edit-loop-native/raw/final-real-components/ext4",
+        "--catalog",
+        "/workspaces/store/trees/edit-loop-native/raw/final-real-components/ext4/discovery/catalog.json",
+        "--releases",
+        "v6.16",
+        "v7.0.9",
+        "v7.2-rc1",
+        "v7.1.4"
+      ]
+    },
+    {
+      "job": "2076",
+      "trial": "1795413816120070788",
+      "command": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/test_build_scripts.py::test_make_build_roots_share_the_tree_and_honor_environment_overrides"
+      ]
+    },
+    {
+      "job": "2077",
+      "trial": "1795413963418340900",
+      "command": [
+        "python3",
+        "tools/eval/composition/prepare.py",
+        "--tree",
+        "/workspaces/store/trees/edit-loop-native",
+        "--config",
+        "experiments/final-real-applications/component-variant.json",
+        "--source-prefix",
+        "/kernel/sched/",
+        "--source-prefix",
+        "/kernel/time/",
+        "--out",
+        "/workspaces/store/trees/edit-loop-native/raw/final-real-components/loop"
+      ]
+    },
+    {
+      "job": "2078",
+      "trial": "1795414087616798161",
+      "command": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/ltp-arm-pairing/test_pairing.py::test_composition_release_supplies_all_changed_private_providers"
+      ]
+    },
+    {
+      "job": "2079",
+      "trial": "1795414164218215735",
+      "command": [
+        "python3",
+        "-m",
+        "pytest",
+        "-q",
+        "tests/ltp-arm-pairing/test_pairing.py::test_composition_release_supplies_all_changed_private_providers"
+      ]
+    }
+  ],
+  "dry_runs": "capture/build/qualification CLI previews0; host Ninja preview3 actions: unchanged libbpf make prerequisite,1 CXX object,1 executable link; focused test collected1; retry2075 CLI0; no image/kernel/application build",
+  "passing_products": 618,
+  "passing_translation_units": 28,
+  "total_translation_units": 29,
+  "loop_scope": "2077 is a new independent scheduling/timer root discovery for the existing same-source unroll4 scope control and real ROS2 arm; not a new RT algorithm and not an old1998 restart."
+}

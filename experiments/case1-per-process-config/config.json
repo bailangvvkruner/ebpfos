@@ -1,0 +1,66 @@
+{
+  "question": "Case study 1: a whole-machine configuration bound to one process",
+  "root": "cap_mmap_addr",
+  "assumption": {
+    "global": "dac_mmap_min_addr",
+    "value": 0,
+    "machine_default": 4096,
+    "scope": "the selected process tree only; the peer keeps the image's own value",
+    "lifetime": "retire before the setting changes; the case's promise is externally maintained"
+  },
+  "generator": "tools/componentizer/component_link/version_object.cpp",
+  "source_profile": "Isolation configuration Native, Clang/LLD18, shared persistent tree",
+  "source_snapshot": "inputs/linked-ir.preopt.bc",
+  "generated_root": "prep_new_page",
+  "arms": [
+    "generic",
+    "specialized"
+  ],
+  "machine_value": 4096,
+  "bound_value": 0,
+  "claim": "the selected unprivileged process maps at a low address because the bound body folds vm.mmap_min_addr to 0, while its peer in the same boot still gets EPERM at the machine value; the peer's throughput and latency match the machine-value arms",
+  "performance": "not measured",
+  "bound_arm": "specialized",
+  "image_arm": "generic",
+  "assumed_configuration": "vm.mmap_min_addr",
+  "debug_arm": {
+    "name": "debug-on",
+    "root": "shmem_get_folio_gfp",
+    "assumption": {
+      "global": "panic_on_warn",
+      "value": 1,
+      "machine_default": 0
+    },
+    "fold": "verified: the two bodies differ at the check_panic_on_warn definition (icmp eq i32 1, 0), so the fold changes the decision",
+    "claim": "a warning raised by the selected process ends that boot while the peer's identical warning only logs",
+    "note": "the switch rewrites kernel.config, so it runs in a window the other image users agree to, and RUNG=04-isolation without the fragment restores the case-study image",
+    "checks": {
+      "chosen": [
+        "CONFIG_DEBUG_LIST",
+        "CONFIG_BUG_ON_DATA_CORRUPTION"
+      ],
+      "why": "their code is in function bodies and they leave data layouts alone",
+      "rejected": {
+        "CONFIG_DEBUG_ATOMIC_SLEEP": "declares and compiles new reporters (__might_resched declared only under it, include/linux/kernel.h:73), so it is a build of new functions rather than a body of an existing one",
+        "CONFIG_LOCKDEP": "changes layouts and needs boot-time state",
+        "CONFIG_KFENCE": "needs a boot-time pool"
+      }
+    },
+    "mechanism": {
+      "verified": [
+        "LIST_HARDENED and DEBUG_LIST are both unset in the isolation config, so lib/list_debug.c is not compiled and __list_add_valid_or_report is absent from native.vmlinux, while check_panic_on_warn and __warn are present.",
+        "with DEBUG_LIST off, __list_add_valid (include/linux/list.h:74) is the inline check and calls __list_add_valid_or_report, whose WARN(1, ...) (include/linux/bug.h:105) reaches check_panic_on_warn (kernel/panic.c:519) and so panic_on_warn, a plain __read_mostly int.",
+        "check_panic_on_warn is in the image's callable targets and its chain extracts with --inline-chain=check_panic_on_warn; --constant-global=panic_on_warn:1 is accepted.",
+        "the checked body links: llvm-link of the DEBUG_LIST mm/shmem unit and a CONFIG_LIST_HARDENED lib/list_debug unit gives 1 definition of __list_add_valid_or_report, 1 call to it inside shmem_get_folio_gfp, and 0 undeclared list_add_valid references.",
+        "fs/open.c filp_flush already contains CHECK_DATA_CORRUPTION from the image's own compile (mem_dump_obj + the WARN trap), and CONFIG_BUG_ON_DATA_CORRUPTION only chooses the branch inside that same body: with the define the WARN trap leaves the body and a printk+ud2 BUG takes its place. So a fatal-vs-warn switch needs no rebuilt unit at all."
+      ],
+      "body": "a unit's exact Kbuild command is saved in build/<unit>.cmd; replaying it with the check's define gives the same function with the check in its body. The reporter it calls (lib/list_debug.c __list_add_valid_or_report, built only under CONFIG_LIST_HARDENED) is a separate unit, so its own replay is linked in as well: mm/shmem.o with DEBUG_LIST+LIST_HARDENED plus lib/list_debug.o defines the check inside shmem_get_folio_gfp with no undefined symbol, and 0 references without it.",
+      "trigger": "a list_add in a path ordinary file I/O reaches (add_to_page_cache_lru and shmem_add_to_page_cache are in prepared/entries.json), with the inspected process handing a corrupted list"
+    },
+    "units": [
+      "mm/.shmem.o.cmd"
+    ],
+    "reporter": "lib/.argv_split.o.cmd:kernel/lib/list_debug.c",
+    "body": "one checked body: mm/shmem.c compiled from its own saved Kbuild command with CONFIG_DEBUG_LIST and CONFIG_LIST_HARDENED, plus lib/list_debug.c as the reporter, substituted into the shared linked IR (debug_body.py substitute). Package it with `runner.py ... debug`, bind it with --process-tree like process-on, and every other process keeps the image's body."
+  }
+}
